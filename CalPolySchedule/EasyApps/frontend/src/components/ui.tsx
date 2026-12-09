@@ -100,6 +100,35 @@ export function IconSwap({
   );
 }
 
+// Rolls each digit like an odometer instead of swapping the number, so a
+// change in count reads as "went up / went down". Columns are keyed from the
+// right so the ones digit stays the ones digit when the length changes.
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+export function Odometer({ value }: { value: number }) {
+  const digits = String(value).split("").map(Number);
+  return (
+    <span className="inline-flex tabular-nums">
+      <span className="sr-only">{value}</span>
+      {digits.map((d, i) => (
+        <span
+          key={digits.length - i}
+          aria-hidden="true"
+          className="inline-block h-[1lh] overflow-hidden"
+        >
+          <span
+            className="flex flex-col transition-transform duration-250 ease-in-out"
+            style={{ transform: `translateY(${-d * 10}%)` }}
+          >
+            {DIGITS.map((n) => (
+              <span key={n}>{n}</span>
+            ))}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function Spinner({ className = "" }: { className?: string }) {
   return (
     <span
