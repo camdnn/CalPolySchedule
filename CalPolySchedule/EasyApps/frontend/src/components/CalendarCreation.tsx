@@ -919,6 +919,12 @@ export default function Dashboard() {
                 Reset filters
               </button>
             </div>
+            {/* Independent student project: state it plainly so users and
+                URL-filter reviewers don't read the domain as impersonation. */}
+            <p className="text-[11px] leading-snug text-muted">
+              Independent student project. Not affiliated with or endorsed by
+              Cal Poly.
+            </p>
           </div>
         </aside>
 
