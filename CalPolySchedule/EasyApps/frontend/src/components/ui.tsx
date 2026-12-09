@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 
 // Shared presentational pieces so every view's label, empty, loading and
@@ -78,5 +78,61 @@ export function Spinner({ className = "" }: { className?: string }) {
       aria-hidden="true"
       className={`inline-block size-4 rounded-full border-2 border-current/25 border-t-current animate-spin ${className}`}
     />
+  );
+}
+
+// True once `active` has stayed true for `delayMs`. Used to explain a slow
+// response (e.g. the free-tier server waking up) only when it's actually slow.
+function useSlowHint(active: boolean, delayMs = 3000): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const id = setTimeout(() => setSlow(true), delayMs);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [active, delayMs]);
+  return slow;
+}
+
+// Placeholder cards shaped like the results that are coming, so the layout
+// doesn't jump and the wait feels shorter than a lone spinner.
+export function ResultsSkeleton({ label }: { label: string }) {
+  const slow = useSlowHint(true);
+  return (
+    <div
+      className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <Spinner className="text-accent" />
+        {slow
+          ? "The server is waking up — this can take up to 30 seconds."
+          : label}
+      </p>
+      {[0, 1].map((i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="flex animate-pulse flex-col gap-4 rounded-xl border border-line bg-surface p-4 md:p-6"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-2">
+              <div className="h-4 w-32 rounded-sm bg-surface-2" />
+              <div className="h-3 w-48 rounded-sm bg-surface-2" />
+            </div>
+            <div className="h-6 w-16 rounded-full bg-surface-2" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="h-3 w-full rounded-sm bg-surface-2" />
+            <div className="h-3 w-5/6 rounded-sm bg-surface-2" />
+            <div className="h-3 w-4/6 rounded-sm bg-surface-2" />
+          </div>
+          <div className="h-40 w-full rounded-md bg-surface-2" />
+        </div>
+      ))}
+    </div>
   );
 }

@@ -248,9 +248,28 @@ body {
     }
   }
 
+  /* ── Copy success: a short "pop" for the moment the task is done ─────── */
+  @keyframes pop-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    60% {
+      opacity: 1;
+      transform: scale(1.12);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  .pop-in {
+    animation: pop-in 0.35s ease-out both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ls-dot,
-    .ls-msg {
+    .ls-msg,
+    .pop-in {
       animation: none;
     }
     .ls-dot {

@@ -1,5 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import type { Term } from "../utils/termHelper.ts";
+import { useState, useEffect, useCallback } from "react";
+import { pickDefaultTerm, type Term } from "../utils/termHelper.ts";
+import {
+  isCourseList,
+  normalizeCourse,
+  parseCourseList,
+} from "../utils/courseInput.ts";
+import {
+  STATE_DEFAULTS,
+  clearSavedState,
+  loadSavedState,
+  saveState,
+  type SavedState,
+} from "../utils/persistence.ts";
 import type {
   ScheduleRowProps,
   CourseProps,
@@ -12,7 +24,8 @@ import ClassResultsPanel from "./ClassResultsPanel.tsx";
 import GeneratedSchedulesPanel from "./GeneratedSchedulesPanel.tsx";
 import WeekBlockGrid from "./WeekBlockGrid.tsx";
 import LoadingStatus from "./LoadingStatus.tsx";
-import { FieldLabel, ErrorState, Spinner } from "./ui.tsx";
+import GettingStarted from "./GettingStarted.tsx";
+import { FieldLabel, ErrorState, ResultsSkeleton, Spinner } from "./ui.tsx";
 import {
   CalendarDays,
   ChevronDown,
@@ -20,7 +33,7 @@ import {
   Pin,
   Plus,
   RotateCcw,
-  Search,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
@@ -36,16 +49,36 @@ const DAY_TO_CODE: Record<string, string> = {
 };
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 
-// Single source of truth for initial filter values and reset behavior.
-const DEFAULTS = {
-  minRating: 2.0,
-  openOnly: false,
-  timeStart: "08:00",
-  timeEnd: "17:00",
-  preferredDays: [] as string[],
-  gapPreference: 0, // minutes; 0 = no preference / compact
-  daysMode: "balanced" as "balanced" | "minimize",
-};
+const DEFAULTS = STATE_DEFAULTS;
+
+// localStorage can throw (privacy modes, quota); losing persistence must never
+// break the page, so every access goes through these wrappers.
+function readSaved(): SavedState | null {
+  try {
+    return loadSavedState(window.localStorage);
+  } catch {
+    return null;
+  }
+}
+function writeSaved(state: SavedState) {
+  try {
+    saveState(window.localStorage, state);
+  } catch {
+    /* persistence is best-effort */
+  }
+}
+function clearSaved() {
+  try {
+    clearSavedState(window.localStorage);
+  } catch {
+    /* persistence is best-effort */
+  }
+}
+
+const newCourse = (number: string): CourseProps => ({
+  id: Date.now().toString() + Math.random(),
+  number,
+});
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -72,33 +105,47 @@ interface Chip {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function Dashboard() {
+  // Restored once on mount: a returning user picks up where they left off.
+  const [saved] = useState(readSaved);
+  const initial = saved ?? DEFAULTS;
+  const [showWelcomeBack, setShowWelcomeBack] = useState(
+    () => !!saved && saved.courses.length > 0,
+  );
+
   // ── Term + courses ───────────────────────────────────────────────────────
   // `terms` loaded from backend; `selectedTerm` drives every schedule query.
   const [terms, setTerms] = useState<Term[]>([]);
   const [selectedTerm, setSelectedTerm] = useState<Term | null>(null);
   // User-requested courses, plus active input textbox value.
-  const [courses, setCourses] = useState<CourseProps[]>([]);
+  const [courses, setCourses] = useState<CourseProps[]>(() =>
+    initial.courses.map(newCourse),
+  );
   const [currentCourse, setCurrentCourse] = useState("");
+  const [courseError, setCourseError] = useState(false);
 
   // ── Filter sliders / toggles ─────────────────────────────────────────────
-  const [minRating, setMinRating] = useState(DEFAULTS.minRating);
-  const [openOnly, setOpenOnly] = useState(DEFAULTS.openOnly);
-  const [timeStart, setTimeStart] = useState(DEFAULTS.timeStart);
-  const [timeEnd, setTimeEnd] = useState(DEFAULTS.timeEnd);
+  const [minRating, setMinRating] = useState(initial.minRating);
+  const [openOnly, setOpenOnly] = useState(initial.openOnly);
+  const [timeStart, setTimeStart] = useState(initial.timeStart);
+  const [timeEnd, setTimeEnd] = useState(initial.timeEnd);
   const [preferredDays, setPreferredDays] = useState<string[]>(
-    DEFAULTS.preferredDays,
+    initial.preferredDays,
   );
-  const [gapPreference, setGapPreference] = useState(DEFAULTS.gapPreference);
+  const [gapPreference, setGapPreference] = useState(initial.gapPreference);
   const [daysMode, setDaysMode] = useState<"balanced" | "minimize">(
-    DEFAULTS.daysMode,
+    initial.daysMode,
   );
 
   // ── Block grid ───────────────────────────────────────────────────────────
-  const [blockedSlots, setBlockedSlots] = useState<BlockedSlot[]>([]);
+  const [blockedSlots, setBlockedSlots] = useState<BlockedSlot[]>(
+    initial.blockedSlots,
+  );
   const [showBlockGrid, setShowBlockGrid] = useState(false);
 
   // ── Locked sections ──────────────────────────────────────────────────────
-  const [lockedSections, setLockedSections] = useState<LockedSection[]>([]);
+  const [lockedSections, setLockedSections] = useState<LockedSection[]>(
+    initial.lockedSections,
+  );
 
   // ── Results state ────────────────────────────────────────────────────────
   // Flat section results from /api/schedule.
@@ -114,16 +161,21 @@ export default function Dashboard() {
   const [hasGenerated, setHasGenerated] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateError, setGenerateError] = useState(false);
-  const [progressCount, setProgressCount] = useState(0);
+  // Query string of the last section search, so opening the Sections tab
+  // only refetches when the inputs actually changed.
+  const [lastSectionsQuery, setLastSectionsQuery] = useState<string | null>(
+    null,
+  );
 
-  // Controls whether right panel shows section rows or generated combos.
-  const [viewMode, setViewMode] = useState<ViewMode>("sections");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  // On mobile, open the sidebar by default so filters are immediately visible.
-  useEffect(() => {
-    if (window.innerWidth < 768) setSidebarOpen(true);
-  }, []);
+  // Generated schedules are the main job; Sections is the browse tab.
+  const [viewMode, setViewMode] = useState<ViewMode>("schedules");
+  // Mobile drawer starts open only for a first visit, where the inputs are
+  // the next step; a returning user lands on the guide with Generate ready.
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => window.innerWidth < 768 && initial.courses.length === 0,
+  );
+  // Filters and preferences are secondary: collapsed until asked for.
+  const [refineOpen, setRefineOpen] = useState(false);
 
   // Load terms on mount (and on retry).
   // If backend returns terms sorted newest-first, first item becomes default.
@@ -137,31 +189,47 @@ export default function Dashboard() {
           display: r.term_name,
         }));
         setTerms(mapped);
-        setSelectedTerm(mapped[0] ?? null);
+        setSelectedTerm(pickDefaultTerm(mapped, initial.termCode));
       })
       .catch((e) => {
         console.error("Failed to load terms:", e);
         setTermsError(true);
       });
+    // initial.termCode is read once; later term picks don't re-run this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(loadTerms, [loadTerms]);
 
-  // ── Progress simulation while generating ─────────────────────────────────
-  const progressRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // ── Persist on every change ──────────────────────────────────────────────
+  // Until terms load, keep the saved term code rather than overwriting it.
+  const termCodeToSave = selectedTerm?.code ?? initial.termCode;
   useEffect(() => {
-    if (isGenerating) {
-      // Fake progress ticker for perceived responsiveness while backend computes.
-      setProgressCount(0);
-      progressRef.current = setInterval(() => {
-        setProgressCount((p) => p + Math.floor(Math.random() * 45 + 15));
-      }, 120);
-    } else {
-      if (progressRef.current) clearInterval(progressRef.current);
-    }
-    return () => {
-      if (progressRef.current) clearInterval(progressRef.current);
-    };
-  }, [isGenerating]);
+    writeSaved({
+      termCode: termCodeToSave,
+      courses: courses.map((c) => c.number),
+      minRating,
+      openOnly,
+      timeStart,
+      timeEnd,
+      preferredDays,
+      gapPreference,
+      daysMode,
+      blockedSlots,
+      lockedSections,
+    });
+  }, [
+    termCodeToSave,
+    courses,
+    minRating,
+    openOnly,
+    timeStart,
+    timeEnd,
+    preferredDays,
+    gapPreference,
+    daysMode,
+    blockedSlots,
+    lockedSections,
+  ]);
 
   // ── Shared URL params ────────────────────────────────────────────────────
   // Centralized query builder so /schedule and /generate stay in sync.
@@ -208,16 +276,16 @@ export default function Dashboard() {
   // Fetches raw section rows with current filters.
   const handleFindSections = async () => {
     if (!selectedTerm || courses.length === 0) return;
-    setSidebarOpen(false); // auto-close drawer on mobile
+    const query = buildParams().toString();
     setIsSearching(true);
     setSearchError(false);
-    setViewMode("sections");
     try {
       const rows = await fetchJson<ScheduleRowProps[]>(
-        `/api/schedule?${buildParams()}`,
+        `/api/schedule?${query}`,
       );
       setSections(rows);
       setHasSearched(true);
+      setLastSectionsQuery(query);
     } catch (e) {
       console.error("Find sections failed:", e);
       setSearchError(true);
@@ -269,35 +337,46 @@ export default function Dashboard() {
   // Set form is optimized for O(1) lookup during render.
 
   // ── Course input helpers ──────────────────────────────────────────────────
-  // Normalizes text and avoids duplicate course entries.
-  const addCourse = (raw: string) => {
-    const number = raw.toUpperCase().trim();
-    if (!number) return;
+  // Accepts messy input ("csc1001", "CSC-1001") and stores "CSC 1001";
+  // duplicates are ignored.
+  const addCourses = (numbers: string[]) => {
+    if (numbers.length === 0) return;
     setCourses((prev) => {
       const existing = new Set(prev.map((c) => c.number));
-      if (existing.has(number)) return prev;
-      return [...prev, { id: Date.now().toString() + Math.random(), number }];
+      const fresh = numbers.filter((n) => !existing.has(n)).map(newCourse);
+      return fresh.length ? [...prev, ...fresh] : prev;
     });
   };
 
   const handleCourseAdd = () => {
-    addCourse(currentCourse);
+    const text = currentCourse.trim();
+    if (!text) return;
+    const numbers = isCourseList(text)
+      ? parseCourseList(text)
+      : [normalizeCourse(text)].filter((n): n is string => n !== null);
+    if (numbers.length === 0) {
+      setCourseError(true);
+      return;
+    }
+    addCourses(numbers);
     setCurrentCourse("");
+    setCourseError(false);
   };
 
-  // Multi-paste: "CSC 101, MATH 142\nCPE 202" → multiple courses
-  // This gives users a fast way to add a full quarter load at once.
+  // Multi-paste: "CSC 1001, MATH 1261\nCPE 2010" → several courses at once.
   const handleCoursePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text");
-    if (text.includes(",") || text.includes("\n")) {
-      e.preventDefault();
-      text
-        .split(/[,\n]+/)
-        .map((t) => t.trim().toUpperCase())
-        .filter((t) => /^[A-Z]+\s+\d+/.test(t))
-        .forEach(addCourse);
-      setCurrentCourse("");
+    if (!isCourseList(text)) return;
+    e.preventDefault();
+    const numbers = parseCourseList(text);
+    if (numbers.length === 0) {
+      setCurrentCourse(text);
+      setCourseError(true);
+      return;
     }
+    addCourses(numbers);
+    setCurrentCourse("");
+    setCourseError(false);
   };
 
   const removeCourse = (id: string) =>
@@ -320,6 +399,29 @@ export default function Dashboard() {
     setDaysMode(DEFAULTS.daysMode);
     setBlockedSlots([]);
     setLockedSections([]);
+  };
+
+  // "Start fresh" from the welcome-back hint: forget everything, keep the
+  // current term so the user isn't sent back to step one.
+  const startFresh = () => {
+    resetFilters();
+    setCourses([]);
+    setGeneratedSchedules([]);
+    setHasGenerated(false);
+    setSections([]);
+    setHasSearched(false);
+    setLastSectionsQuery(null);
+    setShowWelcomeBack(false);
+    clearSaved();
+  };
+
+  // Sections tab: browsing runs the search itself, refetching only when the
+  // term, courses or filters changed since the last search.
+  const openSectionsTab = () => {
+    setViewMode("sections");
+    if (canSearch && !isSearching && buildParams().toString() !== lastSectionsQuery) {
+      handleFindSections();
+    }
   };
 
   // ── Active filter chips ───────────────────────────────────────────────────
@@ -364,6 +466,8 @@ export default function Dashboard() {
   ].filter(Boolean) as Chip[];
 
   const canSearch = !!selectedTerm && courses.length > 0;
+  // Locked sections are shown in the "What" group, so they don't count here.
+  const refineCount = activeChips.length - (lockedSections.length > 0 ? 1 : 0);
   // Slider fill percentages power CSS linear-gradient tracks.
   const sliderPct = (minRating / 4) * 100;
   const gapSliderPct = (gapPreference / 60) * 100;
@@ -402,7 +506,22 @@ export default function Dashboard() {
             <Menu size={20} strokeWidth={2} aria-hidden="true" />
           )}
         </button>
-        <Wordmark />
+        {/* Summary of what's entered; tap to edit. Recognition over recall. */}
+        {selectedTerm && courses.length > 0 && !sidebarOpen ? (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm text-fg hover:bg-surface-2 cursor-pointer"
+            aria-label={`Edit ${selectedTerm.display}, ${courses.length} course${courses.length !== 1 ? "s" : ""}`}
+          >
+            <span className="truncate font-semibold">{selectedTerm.display}</span>
+            <span className="text-muted">·</span>
+            <span className="flex-shrink-0 text-muted">
+              {courses.length} course{courses.length !== 1 ? "s" : ""}
+            </span>
+          </button>
+        ) : (
+          <Wordmark />
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -468,11 +587,18 @@ export default function Dashboard() {
                     id="course-input"
                     type="text"
                     value={currentCourse}
-                    onChange={(e) => setCurrentCourse(e.target.value)}
+                    onChange={(e) => {
+                      setCurrentCourse(e.target.value);
+                      setCourseError(false);
+                    }}
                     onKeyDown={(e) => e.key === "Enter" && handleCourseAdd()}
                     onPaste={handleCoursePaste}
                     placeholder="e.g. CSC 1001"
-                    className={`flex-1 ${inputCls}`}
+                    aria-invalid={courseError}
+                    aria-describedby="course-hint"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    className={`flex-1 ${inputCls} ${courseError ? "border-danger" : ""}`}
                   />
                   <button
                     onClick={handleCourseAdd}
@@ -482,8 +608,13 @@ export default function Dashboard() {
                     <Plus size={16} strokeWidth={2} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="text-xs text-muted">
-                  Paste "CSC 1001, MATH 1261" to add several at once.
+                <p
+                  id="course-hint"
+                  className={`text-xs ${courseError ? "text-danger" : "text-muted"}`}
+                >
+                  {courseError
+                    ? "Use a subject and number, like CSC 1001."
+                    : 'Paste "CSC 1001, MATH 1261" to add several at once.'}
                 </p>
                 {courses.length > 0 && (
                   <ul className="flex flex-col gap-1">
@@ -539,172 +670,202 @@ export default function Dashboard() {
               )}
             </SidebarGroup>
 
-            {/* ── Group 2: Filters ──────────────────────────────────── */}
-            <SidebarGroup title="Filters">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-baseline justify-between">
-                  <FieldLabel htmlFor="min-rating">Min rating</FieldLabel>
-                  <span className="text-sm font-semibold text-fg">
-                    {minRating.toFixed(1)}
-                    <span className="font-normal text-muted"> / 4.0</span>
+            {/* ── Refine: filters + preferences, collapsed by default ── */}
+            {/* Progressive disclosure: most users only need term + courses.
+                The count and the chips in the results keep active filters
+                visible while this is closed. */}
+            <button
+              onClick={() => setRefineOpen((v) => !v)}
+              aria-expanded={refineOpen}
+              aria-controls="refine-panel"
+              className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-sm font-semibold text-fg hover:bg-surface-2 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+                Refine
+                {refineCount > 0 && (
+                  <span className="rounded-full bg-accent-tint px-2 text-xs font-semibold text-accent-ink">
+                    {refineCount}
                   </span>
-                </div>
-                <input
-                  id="min-rating"
-                  type="range"
-                  min="0"
-                  max="4"
-                  step="0.1"
-                  value={minRating}
-                  onChange={(e) => setMinRating(Number(e.target.value))}
-                  className="slider w-full"
-                  style={pctStyle(sliderPct)}
-                />
-                <div className="flex justify-between text-xs text-muted">
-                  <span>Any</span>
-                  <span>Excellent</span>
-                </div>
-              </div>
-
-              <button
-                role="switch"
-                aria-checked={openOnly}
-                onClick={() => setOpenOnly((v) => !v)}
-                className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
-              >
-                <span className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted">
-                    Open sections only
-                  </span>
-                  <span className="text-xs text-muted">
-                    Hide sections with no seats
-                  </span>
-                </span>
-                <span
-                  className={`relative h-6 w-10 flex-shrink-0 rounded-full transition-colors duration-200 ${openOnly ? "bg-accent" : "bg-line-strong"}`}
-                >
-                  <span
-                    className={`absolute top-1 size-4 rounded-full bg-surface transition-transform duration-200 ${openOnly ? "translate-x-5" : "translate-x-1"}`}
-                  />
-                </span>
-              </button>
-
-              <div className="flex flex-col gap-2">
-                <FieldLabel>Time range</FieldLabel>
-                <div className="flex flex-col gap-2">
-                  {(
-                    [
-                      ["Start", timeStart, setTimeStart],
-                      ["End", timeEnd, setTimeEnd],
-                    ] as const
-                  ).map(([label, value, setValue]) => (
-                    <label key={label} className="flex items-center gap-3">
-                      <span className="w-8 text-xs text-muted">{label}</span>
-                      <input
-                        type="time"
-                        value={value}
-                        onChange={(e) => setValue(e.target.value)}
-                        className={`min-w-0 flex-1 ${inputCls}`}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <button
-                  onClick={() => setShowBlockGrid((v) => !v)}
-                  aria-expanded={showBlockGrid}
-                  className="flex w-full items-center justify-between text-xs font-medium text-muted hover:text-fg cursor-pointer"
-                >
-                  <span>
-                    Blocked times
-                    {blockedSlots.length > 0 ? ` (${blockedSlots.length})` : ""}
-                  </span>
-                  <ChevronDown
-                    size={14}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                    className={`transition-transform ${showBlockGrid ? "rotate-180" : ""}`}
-                  />
-                </button>
-                {showBlockGrid && (
-                  <WeekBlockGrid
-                    value={blockedSlots}
-                    onChange={setBlockedSlots}
-                  />
                 )}
-              </div>
-            </SidebarGroup>
-
-            {/* ── Group 3: Preferences ──────────────────────────────── */}
-            <SidebarGroup title="Preferences">
-              <div className="flex flex-col gap-2">
-                <FieldLabel>Preferred days</FieldLabel>
-                <div className="flex flex-wrap gap-1">
-                  {DAYS_OF_WEEK.map((day) => (
-                    <button
-                      key={day}
-                      onClick={() => toggleDay(day)}
-                      aria-pressed={preferredDays.includes(day)}
-                      className={`border border-line ${toggleCls(preferredDays.includes(day))}`}
-                    >
-                      {day.slice(0, 3)}
-                    </button>
-                  ))}
+              </span>
+              <ChevronDown
+                size={16}
+                strokeWidth={2}
+                aria-hidden="true"
+                className={`text-muted transition-transform ${refineOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+            {refineOpen && (
+              <div id="refine-panel" className="flex flex-col gap-4">
+              {/* ── Group 2: Filters ──────────────────────────────────── */}
+              <SidebarGroup title="Filters">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between">
+                    <FieldLabel htmlFor="min-rating">Min rating</FieldLabel>
+                    <span className="text-sm font-semibold text-fg">
+                      {minRating.toFixed(1)}
+                      <span className="font-normal text-muted"> / 4.0</span>
+                    </span>
+                  </div>
+                  <input
+                    id="min-rating"
+                    type="range"
+                    min="0"
+                    max="4"
+                    step="0.1"
+                    value={minRating}
+                    onChange={(e) => setMinRating(Number(e.target.value))}
+                    className="slider w-full"
+                    style={pctStyle(sliderPct)}
+                  />
+                  <div className="flex justify-between text-xs text-muted">
+                    <span>Any</span>
+                    <span>Excellent</span>
+                  </div>
                 </div>
-              </div>
 
-              {/* Changes default sort of generated schedules client-side. */}
-              <div className="flex flex-col gap-2">
-                <FieldLabel>Days on campus</FieldLabel>
-                <div
-                  className="flex overflow-hidden rounded-sm border border-line"
-                  role="radiogroup"
-                  aria-label="Days on campus"
+                <button
+                  role="switch"
+                  aria-checked={openOnly}
+                  onClick={() => setOpenOnly((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
                 >
-                  {(["balanced", "minimize"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      role="radio"
-                      aria-checked={daysMode === mode}
-                      onClick={() => setDaysMode(mode)}
-                      className={`flex-1 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                        daysMode === mode
-                          ? "bg-accent-tint text-accent-ink"
-                          : "bg-surface text-fg hover:bg-surface-2"
-                      }`}
-                    >
-                      {mode === "balanced" ? "Balanced" : "Minimize"}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <div className="flex items-baseline justify-between">
-                  <FieldLabel htmlFor="gap-pref">Gap between classes</FieldLabel>
-                  <span className="text-xs text-muted">
-                    {gapPreference === 0 ? "Compact" : `~${gapPreference} min`}
+                  <span className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-muted">
+                      Open sections only
+                    </span>
+                    <span className="text-xs text-muted">
+                      Hide sections with no seats
+                    </span>
                   </span>
+                  <span
+                    className={`relative h-6 w-10 flex-shrink-0 rounded-full transition-colors duration-200 ${openOnly ? "bg-accent" : "bg-line-strong"}`}
+                  >
+                    <span
+                      className={`absolute top-1 size-4 rounded-full bg-surface transition-transform duration-200 ${openOnly ? "translate-x-5" : "translate-x-1"}`}
+                    />
+                  </span>
+                </button>
+
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>Time range</FieldLabel>
+                  <div className="flex flex-col gap-2">
+                    {(
+                      [
+                        ["Start", timeStart, setTimeStart],
+                        ["End", timeEnd, setTimeEnd],
+                      ] as const
+                    ).map(([label, value, setValue]) => (
+                      <label key={label} className="flex items-center gap-3">
+                        <span className="w-8 text-xs text-muted">{label}</span>
+                        <input
+                          type="time"
+                          value={value}
+                          onChange={(e) => setValue(e.target.value)}
+                          className={`min-w-0 flex-1 ${inputCls}`}
+                        />
+                      </label>
+                    ))}
+                  </div>
                 </div>
-                <input
-                  id="gap-pref"
-                  type="range"
-                  min="0"
-                  max="60"
-                  step="15"
-                  value={gapPreference}
-                  onChange={(e) => setGapPreference(Number(e.target.value))}
-                  className="slider w-full"
-                  style={pctStyle(gapSliderPct)}
-                />
-                <div className="flex justify-between text-xs text-muted">
-                  <span>Compact</span>
-                  <span>Spread out</span>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    onClick={() => setShowBlockGrid((v) => !v)}
+                    aria-expanded={showBlockGrid}
+                    className="flex w-full items-center justify-between text-xs font-medium text-muted hover:text-fg cursor-pointer"
+                  >
+                    <span>
+                      Blocked times
+                      {blockedSlots.length > 0 ? ` (${blockedSlots.length})` : ""}
+                    </span>
+                    <ChevronDown
+                      size={14}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      className={`transition-transform ${showBlockGrid ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  {showBlockGrid && (
+                    <WeekBlockGrid
+                      value={blockedSlots}
+                      onChange={setBlockedSlots}
+                    />
+                  )}
                 </div>
+              </SidebarGroup>
+
+              {/* ── Group 3: Preferences ──────────────────────────────── */}
+              <SidebarGroup title="Preferences">
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>Preferred days</FieldLabel>
+                  <div className="flex flex-wrap gap-1">
+                    {DAYS_OF_WEEK.map((day) => (
+                      <button
+                        key={day}
+                        onClick={() => toggleDay(day)}
+                        aria-pressed={preferredDays.includes(day)}
+                        className={`border border-line ${toggleCls(preferredDays.includes(day))}`}
+                      >
+                        {day.slice(0, 3)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Changes default sort of generated schedules client-side. */}
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>Days on campus</FieldLabel>
+                  <div
+                    className="flex overflow-hidden rounded-sm border border-line"
+                    role="radiogroup"
+                    aria-label="Days on campus"
+                  >
+                    {(["balanced", "minimize"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        role="radio"
+                        aria-checked={daysMode === mode}
+                        onClick={() => setDaysMode(mode)}
+                        className={`flex-1 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                          daysMode === mode
+                            ? "bg-accent-tint text-accent-ink"
+                            : "bg-surface text-fg hover:bg-surface-2"
+                        }`}
+                      >
+                        {mode === "balanced" ? "Balanced" : "Minimize"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between">
+                    <FieldLabel htmlFor="gap-pref">Gap between classes</FieldLabel>
+                    <span className="text-xs text-muted">
+                      {gapPreference === 0 ? "Compact" : `~${gapPreference} min`}
+                    </span>
+                  </div>
+                  <input
+                    id="gap-pref"
+                    type="range"
+                    min="0"
+                    max="60"
+                    step="15"
+                    value={gapPreference}
+                    onChange={(e) => setGapPreference(Number(e.target.value))}
+                    className="slider w-full"
+                    style={pctStyle(gapSliderPct)}
+                  />
+                  <div className="flex justify-between text-xs text-muted">
+                    <span>Compact</span>
+                    <span>Spread out</span>
+                  </div>
+                </div>
+              </SidebarGroup>
               </div>
-            </SidebarGroup>
+            )}
           </div>
 
           {/* ── Action footer ───────────────────────────────────────── */}
@@ -728,26 +889,15 @@ export default function Dashboard() {
                 </>
               )}
             </button>
-            <button
-              onClick={handleFindSections}
-              disabled={!canSearch || isSearching}
-              className="flex w-full items-center justify-center gap-2 rounded-md border border-line bg-surface py-2 text-sm font-medium text-fg transition-colors hover:bg-surface-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface"
-            >
-              {isSearching ? (
-                <>
-                  <Spinner />
-                  Searching…
-                </>
-              ) : (
-                <>
-                  <Search size={16} strokeWidth={2} aria-hidden="true" />
-                  Find sections
-                </>
-              )}
-            </button>
             <div className="flex items-center justify-between">
               <p className="text-xs text-muted">
-                {!canSearch ? "Pick a term and add a course" : ""}
+                {canSearch
+                  ? ""
+                  : !selectedTerm && terms.length === 0 && !termsError
+                    ? "Loading terms…"
+                    : !selectedTerm
+                      ? "Pick a term"
+                      : "Add a course to start"}
               </p>
               <button
                 onClick={resetFilters}
@@ -766,6 +916,62 @@ export default function Dashboard() {
         <main
           className={`h-full min-h-0 flex-1 overflow-x-hidden bg-bg p-4 md:p-8 ${sidebarOpen ? "overflow-hidden pointer-events-none" : "overflow-y-auto"}`}
         >
+          {/* Returning visitor: their work was restored. */}
+          {showWelcomeBack && (
+            <div
+              role="status"
+              className="mx-auto mb-4 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl bg-accent-tint px-4 py-2"
+            >
+              <p className="text-sm text-accent-ink">
+                <span className="font-semibold">Welcome back.</span> Your
+                courses and filters are where you left them.
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={startFresh}
+                  className="min-h-11 rounded-md px-3 text-sm font-medium text-accent-ink hover:bg-surface cursor-pointer"
+                >
+                  Start fresh
+                </button>
+                <button
+                  onClick={() => setShowWelcomeBack(false)}
+                  aria-label="Dismiss"
+                  className="flex size-11 items-center justify-center rounded-md text-accent-ink hover:bg-surface cursor-pointer"
+                >
+                  <X size={16} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Results tabs: schedules are the main job, sections the browse. */}
+          <div
+            role="tablist"
+            aria-label="Results"
+            className="mx-auto mb-4 flex w-full max-w-3xl gap-1 border-b border-line"
+          >
+            {(
+              [
+                ["schedules", "Schedules", () => setViewMode("schedules")],
+                ["sections", "Sections", openSectionsTab],
+              ] as const
+            ).map(([mode, label, onSelect]) => (
+              <button
+                key={mode}
+                role="tab"
+                aria-selected={viewMode === mode}
+                onClick={onSelect}
+                className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium transition-colors cursor-pointer ${
+                  viewMode === mode
+                    ? "border-accent text-fg"
+                    : "border-transparent text-muted hover:text-fg"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           {/* Active filter chips — quick visibility + one-click removal. */}
           {activeChips.length > 0 && (
             <div className="mx-auto mb-6 flex w-full max-w-3xl flex-wrap gap-2">
@@ -787,54 +993,24 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* Progress state for schedule generation */}
-          {isGenerating && viewMode === "schedules" && (
-            <div
-              className="flex flex-col items-center justify-center gap-2 py-16 text-center"
-              aria-live="polite"
-            >
-              <Spinner className="mb-4 size-8 text-accent" />
-              <p className="text-base font-semibold text-fg">
-                Building schedules…
-              </p>
-              <p className="text-sm text-muted">
-                Checking ~{progressCount.toLocaleString()} combinations
-              </p>
-            </div>
-          )}
-
-          {/* Section results */}
-          {viewMode === "sections" &&
-            (isSearching ? (
-              <div
-                className="flex flex-col items-center justify-center gap-2 py-16 text-center"
-                aria-live="polite"
-              >
-                <Spinner className="mb-4 size-8 text-accent" />
-                <p className="text-base font-semibold text-fg">
-                  Finding sections…
-                </p>
-              </div>
-            ) : searchError ? (
-              <ErrorState
-                title="Couldn't load sections"
-                onRetry={handleFindSections}
-              >
-                The server may be waking up. Give it a moment and try again.
-              </ErrorState>
-            ) : (
-              <ClassResultsPanel
-                results={sections}
-                hasSearched={hasSearched}
-                lockedClassNbrs={lockedClassNbrs}
-                onLock={handleLock}
-              />
-            ))}
-
-          {/* Generated schedule results */}
-          {!isGenerating &&
-            viewMode === "schedules" &&
-            (generateError ? (
+          {/* Before there's anything to show: the steps, with progress. */}
+          {(!canSearch || (viewMode === "schedules" && !hasGenerated)) &&
+          !isGenerating &&
+          !generateError ? (
+            <GettingStarted
+              term={selectedTerm?.display ?? null}
+              termsLoading={terms.length === 0 && !termsError}
+              courseCount={courses.length}
+              onGenerate={handleGenerateSchedules}
+              onAddCourses={() => {
+                setSidebarOpen(true);
+                document.getElementById("course-input")?.focus();
+              }}
+            />
+          ) : viewMode === "schedules" ? (
+            isGenerating ? (
+              <ResultsSkeleton label="Building schedules…" />
+            ) : generateError ? (
               <ErrorState
                 title="Couldn't generate schedules"
                 onRetry={handleGenerateSchedules}
@@ -849,7 +1025,40 @@ export default function Dashboard() {
                 onLock={handleLock}
                 lockedClassNbrs={lockedClassNbrs}
               />
-            ))}
+            )
+          ) : isSearching ? (
+            <ResultsSkeleton label="Finding sections…" />
+          ) : searchError ? (
+            <ErrorState
+              title="Couldn't load sections"
+              onRetry={handleFindSections}
+            >
+              The server may be waking up. Give it a moment and try again.
+            </ErrorState>
+          ) : (
+            <>
+              {/* Inputs changed since this search: offer a one-tap refresh. */}
+              {hasSearched && buildParams().toString() !== lastSectionsQuery && (
+                <div className="mx-auto mb-4 flex w-full max-w-3xl items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-2">
+                  <p className="text-sm text-muted">
+                    Your courses or filters changed.
+                  </p>
+                  <button
+                    onClick={handleFindSections}
+                    className="min-h-11 rounded-md px-3 text-sm font-semibold text-accent-ink hover:bg-surface-2 cursor-pointer"
+                  >
+                    Update results
+                  </button>
+                </div>
+              )}
+              <ClassResultsPanel
+                results={sections}
+              hasSearched={hasSearched}
+                lockedClassNbrs={lockedClassNbrs}
+                onLock={handleLock}
+              />
+            </>
+          )}
         </main>
       </div>
     </div>
