@@ -1,6 +1,8 @@
 import { CalendarSearch, MapPin, Pin, SearchX, Star, User } from "lucide-react";
+import { m } from "motion/react";
 import type { ScheduleRowProps } from "../props/CaldendarProps.ts";
 import { EmptyState } from "./ui.tsx";
+import { enter, STAGGER, STAGGER_CAP } from "../utils/motion.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -117,13 +119,20 @@ export default function ClassResultsPanel({
         {lockedClassNbrs.size > 0 && ` · ${lockedClassNbrs.size} locked`}
       </p>
 
-      {courseKeys.map((courseKey) => {
+      {/* Course cards stagger in when they first appear. */}
+      {courseKeys.map((courseKey, i) => {
         const sections = grouped[courseKey];
         const courseName = sections[0].descr;
 
         return (
-          <section
+          <m.section
             key={courseKey}
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{
+              ...enter,
+              delay: i < STAGGER_CAP ? i * STAGGER : 0,
+            }}
             className="overflow-hidden rounded-xl border border-line bg-surface"
           >
             {/* Course header */}
@@ -190,7 +199,7 @@ export default function ClassResultsPanel({
                                 : "Lock and regenerate around this section"
                             }
                             aria-pressed={isLocked}
-                            className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-xs font-medium transition-opacity cursor-pointer ${
+                            className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-xs font-medium transition cursor-pointer ${
                               isLocked
                                 ? "border-transparent bg-accent text-on-accent"
                                 : "border-line bg-surface text-muted hover:text-fg md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
@@ -267,7 +276,7 @@ export default function ClassResultsPanel({
                   );
                 })}
             </ul>
-          </section>
+          </m.section>
         );
       })}
     </div>
