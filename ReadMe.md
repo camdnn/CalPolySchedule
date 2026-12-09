@@ -63,7 +63,7 @@ flowchart LR
 - **Persistent:** PostgreSQL only. `class_offerings` is replaced per term on each scrape. `professor_ratings` is upserted (insert or update) by `professor_key`, and `professor_tags` is deleted and reinserted for each professor.
 - **Client:** filters, locked sections, and results are React state in `CalendarCreation.tsx`, plus the display name in `localStorage`. Reloading the page clears everything except the name.
 
-**Deployment (as indicated by the code).** The Express server exposes `/health`, and its code comment says UptimeRobot calls it to keep a Render instance from spinning down. The frontend includes a function at [`functions/api/[[path]].js`](CalPolySchedule/EasyApps/frontend/functions/api/%5B%5Bpath%5D%5D.js) that forwards `/api/*` to `https://calpolyschedule.onrender.com`. The `functions/` directory and `[[path]]` naming follow the Cloudflare Pages Functions convention, so the frontend is probably hosted there; this is an inference.
+**Deployment.** The frontend is hosted on Cloudflare Pages, which builds a preview for each pull request. A Pages Function at [`functions/api/[[path]].js`](CalPolySchedule/EasyApps/frontend/functions/api/%5B%5Bpath%5D%5D.js) forwards `/api/*` requests to the backend at `https://calpolyschedule.onrender.com`. The Express server exposes `/health`, and its code comment says UptimeRobot calls it to keep the Render instance from spinning down.
 
 ## How it works
 
