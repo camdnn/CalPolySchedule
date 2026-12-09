@@ -15,7 +15,14 @@ export function getTheme(): Theme {
 }
 
 export function setTheme(theme: Theme): void {
-  document.documentElement.dataset.theme = theme;
+  // Suppress transitions for one frame so the whole page recolors at once
+  // instead of buttons fading behind everything else (see index.css).
+  const root = document.documentElement;
+  root.dataset.themeSwitching = "";
+  root.dataset.theme = theme;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => delete root.dataset.themeSwitching),
+  );
   try {
     localStorage.setItem(KEY, theme);
   } catch {

@@ -15,3 +15,22 @@ export const move: Transition = { duration: DURATION.slow, ease: EASE_IN_OUT };
 /** Delay between staggered items, and how many items get a stagger at all. */
 export const STAGGER = 0.07;
 export const STAGGER_CAP = 8;
+
+/**
+ * Entrance props for the i-th item of a staggered list. With `play` false the
+ * item appears in place (no entrance), e.g. when a view is re-shown.
+ */
+export function staggerIn(i: number, play = true) {
+  return {
+    initial: play ? { opacity: 0, scale: 0.95 } : false,
+    animate: { opacity: 1, scale: 1 },
+    transition: { ...enter, delay: i < STAGGER_CAP ? i * STAGGER : 0 },
+  } as const;
+}
+
+// Result sets that have already played their entrance. Switching tabs
+// remounts a panel; a set seen before shouldn't stagger in again. Check
+// during render (pure), mark from an effect once it has been shown.
+const shown = new WeakSet<object>();
+export const wasShown = (set: object): boolean => shown.has(set);
+export const markShown = (set: object): void => void shown.add(set);

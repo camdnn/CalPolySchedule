@@ -1,8 +1,9 @@
 import { CalendarSearch, MapPin, Pin, SearchX, Star, User } from "lucide-react";
+import { useEffect } from "react";
 import { m } from "motion/react";
 import type { ScheduleRowProps } from "../props/CaldendarProps.ts";
 import { EmptyState } from "./ui.tsx";
-import { enter, STAGGER, STAGGER_CAP } from "../utils/motion.ts";
+import { markShown, staggerIn, wasShown } from "../utils/motion.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -66,6 +67,11 @@ export default function ClassResultsPanel({
   lockedClassNbrs,
   onLock,
 }: ClassResultsPanelProps) {
+  // Stagger in only the first time these results are shown (not when a tab
+  // switch remounts the panel with the same results).
+  const playEntrance = !wasShown(results);
+  useEffect(() => markShown(results), [results]);
+
   // Initial onboarding state before first query.
   if (!hasSearched) {
     return (
@@ -127,12 +133,7 @@ export default function ClassResultsPanel({
         return (
           <m.section
             key={courseKey}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{
-              ...enter,
-              delay: i < STAGGER_CAP ? i * STAGGER : 0,
-            }}
+            {...staggerIn(i, playEntrance)}
             className="overflow-hidden rounded-xl border border-line bg-surface"
           >
             {/* Course header */}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { m } from "motion/react";
 import {
   CalendarRange,
@@ -16,7 +16,7 @@ import type {
   ScheduleRowProps,
 } from "../props/CaldendarProps.ts";
 import { EmptyState, IconSwap, Odometer } from "./ui.tsx";
-import { enter, move, STAGGER, STAGGER_CAP } from "../utils/motion.ts";
+import { markShown, move, staggerIn, wasShown } from "../utils/motion.ts";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const GRID_START = 7; // 7 AM
@@ -440,6 +440,11 @@ export default function GeneratedSchedulesPanel({
     setCopied(null);
   }
 
+  // Stagger in only the first time this result set is shown (not when a tab
+  // switch remounts the panel with the same schedules).
+  const playEntrance = !wasShown(schedules);
+  useEffect(() => markShown(schedules), [schedules]);
+
   if (!hasGenerated) {
     return (
       <EmptyState
@@ -571,6 +576,7 @@ export default function GeneratedSchedulesPanel({
           re-sorting slides each card to its new position. */}
       {sorted.map((sched, idx) => {
         const id = idOf.get(sched)!;
+        const entrance = staggerIn(idx, playEntrance);
         const cm = courseColorMap(sched.sections);
         const courseKeys = [...cm.keys()];
         const isSelected = compareSelected.includes(id);
@@ -580,13 +586,8 @@ export default function GeneratedSchedulesPanel({
           <m.article
             key={`${generation}-${id}`}
             layout="position"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{
-              ...enter,
-              delay: idx < STAGGER_CAP ? idx * STAGGER : 0,
-              layout: move,
-            }}
+            {...entrance}
+            transition={{ ...entrance.transition, layout: move }}
             className={`overflow-hidden rounded-xl border bg-surface transition-colors ${
               compareMode && isSelected
                 ? "border-accent ring-1 ring-accent"

@@ -5,9 +5,10 @@
    - All colors are OKLCH. Components only use these tokens (no palette
      classes, no hex). Tailwind's default palette/type/radius scales are
      cleared so off-system values fail loudly.
-   - Light values live in @theme and are the default; dark overrides re-tune
-     (not invert) the palette under [data-theme="dark"], set by the theme
-     toggle (see src/utils/theme.ts and the inline script in index.html).
+   - Light values live in @theme (the no-JS fallback); dark overrides re-tune
+     (not invert) the palette under [data-theme="dark"]. Dark is the default
+     theme: the inline script in index.html sets data-theme before first
+     paint, and the toggle switches it (see src/utils/theme.ts).
    ────────────────────────────────────────────────────────────────────────── */
 @theme {
   --color-*: initial;
@@ -97,7 +98,7 @@
   color-scheme: light;
 }
 
-/* Dark theme: opt-in via the toggle, which sets data-theme on <html>. */
+/* Dark theme: the default (set by index.html unless light was saved). */
 :root[data-theme="dark"] {
   --color-bg: oklch(0.17 0.006 160);
   --color-surface: oklch(0.205 0.007 160);
@@ -164,16 +165,26 @@ body {
 
 /* Press feedback: buttons squash slightly so they feel physical. Uses the
    individual `scale` property so it composes with translate utilities.
-   Buttons with a transition-* utility override this list, so those use
-   plain `transition` (which includes scale). Segmented controls and toggle
-   switches opt out with data-press="off" — squashing reads as jitter there. */
-button {
-  transition-property: color, background-color, border-color, opacity, scale;
-  transition-duration: var(--duration-fast);
-  transition-timing-function: var(--ease-out);
+   In the base layer, so a button's transition-* utility replaces this list:
+   such buttons use plain `transition` (which includes scale). Segmented
+   controls and toggle switches opt out with data-press="off" — squashing
+   reads as jitter there. */
+@layer base {
+  button {
+    transition-property: color, background-color, border-color, opacity, scale;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-out);
+  }
+  button:active:not(:disabled):not([data-press="off"]) {
+    scale: 0.97;
+  }
 }
-button:active:not(:disabled):not([data-press="off"]) {
-  scale: 0.97;
+
+/* Theme switches recolor the page at once: set for one frame by setTheme. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 /* Hand-written component classes live in the components layer so
@@ -352,13 +363,15 @@ button:active:not(:disabled):not([data-press="off"]) {
 
 /* ── Reduced motion ─────────────────────────────────────────────────────────
    One policy for the whole app: no movement or scaling, but state changes
-   still fade (≈100ms) so they stay visible. Motion components follow the
-   same rule via <MotionConfig reducedMotion="user"> in main.tsx. */
+   still fade so they stay visible. Transitions keep only color/opacity
+   (transforms snap); keyframe motion becomes a short fade or stops. Motion
+   components follow the same rule via <MotionConfig reducedMotion="user">. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition-duration: 100ms !important;
+    transition-property: color, background-color, border-color, opacity,
+      box-shadow !important;
     scroll-behavior: auto !important;
   }
   button:active:not(:disabled) {
