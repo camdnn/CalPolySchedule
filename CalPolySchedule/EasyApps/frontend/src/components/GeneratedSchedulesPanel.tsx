@@ -1,14 +1,26 @@
 import { useState } from "react";
+import {
+  CalendarRange,
+  CalendarX,
+  Check,
+  Columns2,
+  Copy,
+  Hash,
+  Pin,
+  Star,
+  X,
+} from "lucide-react";
 import type {
   GeneratedSchedule,
   ScheduleRowProps,
 } from "../props/CaldendarProps.ts";
+import { EmptyState } from "./ui.tsx";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const GRID_START = 7; // 7 AM
 const GRID_END = 21; // 9 PM
 const TOTAL_MIN = (GRID_END - GRID_START) * 60;
-const GRID_H = 260; // px
+const GRID_H = 320; // px
 
 const DAYS = ["M", "T", "W", "R", "F"] as const;
 const DAY_LABEL: Record<string, string> = {
@@ -19,13 +31,14 @@ const DAY_LABEL: Record<string, string> = {
   F: "Fri",
 };
 
+// Categorical tokens (equal OKLCH lightness) — see index.css.
 const COURSE_COLORS = [
-  "bg-blue-500",
-  "bg-purple-500",
-  "bg-orange-400",
-  "bg-pink-500",
-  "bg-teal-500",
-  "bg-indigo-500",
+  "bg-course-1",
+  "bg-course-2",
+  "bg-course-3",
+  "bg-course-4",
+  "bg-course-5",
+  "bg-course-6",
 ];
 
 // ── Sort types ────────────────────────────────────────────────────────────────
@@ -37,7 +50,7 @@ type SortMode =
   | "latest-end";
 
 const SORT_OPTIONS: { key: SortMode; label: string }[] = [
-  { key: "rating", label: "★ Best rating" },
+  { key: "rating", label: "Best rating" },
   { key: "compact", label: "Compact day" },
   { key: "fewest-days", label: "Fewest days" },
   { key: "earliest-start", label: "Early start" },
@@ -67,20 +80,26 @@ function formatDays(d: string | null): string {
     .join(" · ");
 }
 
-// Shared color system for ratings (used in list text).
+// Semantic rating colors (text).
 function ratingColor(r: number | null): string {
-  if (r === null) return "text-gray-400";
-  if (r >= 3.0) return "text-green-600";
-  if (r >= 2.0) return "text-yellow-500";
-  return "text-red-500";
+  if (r === null) return "text-muted";
+  if (r >= 3.0) return "text-success";
+  if (r >= 2.0) return "text-warning";
+  return "text-danger";
 }
 
-// Shared badge style system for avg-rating pills.
+// Semantic rating colors (pill).
 function ratingBadge(r: number | null): string {
-  if (r === null) return "bg-gray-50 text-gray-400 border border-gray-200";
-  if (r >= 3.0) return "bg-green-50 text-green-700 border border-green-200";
-  if (r >= 2.0) return "bg-yellow-50 text-yellow-700 border border-yellow-200";
-  return "bg-red-50 text-red-600 border border-red-200";
+  if (r === null) return "bg-surface-2 text-muted";
+  if (r >= 3.0) return "bg-success-tint text-success";
+  if (r >= 2.0) return "bg-warning-tint text-warning";
+  return "bg-danger-tint text-danger";
+}
+
+function gapLabel(totalGap: number): string {
+  return totalGap === 0
+    ? "no gaps"
+    : `${Math.round(totalGap / 6) / 10}h gaps`;
 }
 
 // Schedule-level metrics used for sorting controls.
@@ -145,6 +164,33 @@ function courseColorMap(sections: ScheduleRowProps[]): Map<string, string> {
   );
 }
 
+
+// ── Small pieces ──────────────────────────────────────────────────────────────
+function RatingPill({ rating, suffix = "" }: { rating: number | null; suffix?: string }) {
+  return (
+    <span
+      className={`inline-flex flex-shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${ratingBadge(rating)}`}
+    >
+      {rating !== null ? (
+        <>
+          <Star size={12} strokeWidth={2.5} aria-hidden="true" />
+          {rating.toFixed(2)}
+          {suffix}
+        </>
+      ) : (
+        "No ratings"
+      )}
+    </span>
+  );
+}
+
+// Neutral toggle button used for sort, compare and class-number controls.
+function toggleBtn(on: boolean): string {
+  return `inline-flex items-center gap-1 whitespace-nowrap px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+    on ? "bg-accent-tint text-accent-ink" : "bg-surface text-fg hover:bg-surface-2"
+  }`;
+}
+
 // ── Mini week grid ─────────────────────────────────────────────────────────────
 function WeekGrid({
   sections,
@@ -157,14 +203,14 @@ function WeekGrid({
 }) {
   const hourCount = GRID_END - GRID_START;
   return (
-    <div className="border border-gray-200 rounded-xl overflow-hidden">
+    <div className="overflow-hidden rounded-sm border border-line">
       {/* Day headers */}
-      <div className="flex bg-gray-100 border-b border-gray-200">
+      <div className="flex border-b border-line bg-surface-2">
         <div className="w-8 flex-shrink-0" />
         {DAYS.map((d) => (
           <div
             key={d}
-            className="flex-1 text-center text-[9px] font-semibold text-gray-500 py-1.5 tracking-wide uppercase"
+            className="flex-1 py-1 text-center text-xs font-medium text-muted"
           >
             {DAY_LABEL[d]}
           </div>
@@ -173,14 +219,15 @@ function WeekGrid({
 
       {/* Grid body */}
       <div className="flex" style={{ height }}>
-        {/* Time labels */}
-        <div className="w-8 flex-shrink-0 relative bg-gray-50 border-r border-gray-200">
+        {/* Time labels (every other hour keeps 12px labels from colliding) */}
+        <div className="relative w-8 flex-shrink-0 border-r border-line bg-surface-2">
           {Array.from({ length: hourCount }, (_, i) => {
             const hour = GRID_START + i;
+            if (i === 0 || i % 2 !== 0) return null;
             return (
               <div
                 key={i}
-                className="absolute right-1.5 text-[9px] font-medium text-gray-500 leading-none"
+                className="absolute right-1 text-xs leading-none text-muted"
                 style={{
                   top: `${(i / hourCount) * 100}%`,
                   transform: "translateY(-50%)",
@@ -197,12 +244,12 @@ function WeekGrid({
         {DAYS.map((day) => (
           <div
             key={day}
-            className="flex-1 relative border-l border-gray-200 bg-white"
+            className="relative flex-1 border-l border-line bg-surface first:border-l-0"
           >
             {Array.from({ length: hourCount + 1 }, (_, i) => (
               <div
                 key={i}
-                className={`absolute w-full border-t ${i % 2 === 0 ? "border-gray-200" : "border-gray-100"}`}
+                className="absolute w-full border-t border-line"
                 style={{ top: `${(i / hourCount) * 100}%` }}
               />
             ))}
@@ -211,8 +258,7 @@ function WeekGrid({
                 (s) => s.days?.includes(day) && s.start_time && s.end_time,
               )
               .map((s) => {
-                // Convert real clock times into percentages of display window
-                // so each block can be absolutely positioned in the column.
+                // Clock times → % of the display window for absolute placement.
                 const startMin = toMin(s.start_time!) - GRID_START * 60;
                 const endMin = toMin(s.end_time!) - GRID_START * 60;
                 const topPct = Math.max(0, (startMin / TOTAL_MIN) * 100);
@@ -221,20 +267,12 @@ function WeekGrid({
                   ((endMin - startMin) / TOTAL_MIN) * 100,
                 );
                 const color =
-                  colorMap.get(`${s.subject} ${s.catalog_nbr}`) ??
-                  "bg-gray-400";
+                  colorMap.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-muted";
                 return (
                   <div
                     key={`${s.class_nbr}-${day}`}
-                    className={`absolute rounded-md text-white text-[9px] font-bold px-1 overflow-hidden flex flex-col justify-start pt-0.5 leading-tight ${color}`}
-                    style={{
-                      top: `${topPct}%`,
-                      height: `${heightPct}%`,
-                      left: "3px",
-                      right: "3px",
-                      boxShadow:
-                        "0 2px 6px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.2)",
-                    }}
+                    className={`absolute inset-x-1 flex flex-col overflow-hidden rounded-sm px-1 text-xs leading-4 font-semibold text-on-course ${color}`}
+                    style={{ top: `${topPct}%`, height: `${heightPct}%` }}
                   >
                     <span>{s.subject}</span>
                     <span>{s.catalog_nbr}</span>
@@ -268,101 +306,79 @@ function CompareDrawer({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 bg-white border-t border-gray-200 shadow-2xl flex flex-col"
-      style={{ height: "62vh" }}
+      className="elevated fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-xl border-t border-line bg-raised"
+      style={{ height: "62dvh" }}
+      role="dialog"
+      aria-label="Compare schedules"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100 flex-shrink-0">
-        <h3 className="text-sm font-semibold text-gray-950">
-          Comparing Schedules
-        </h3>
+      <div className="flex flex-shrink-0 items-center justify-between border-b border-line px-6 py-3">
+        <h3 className="text-sm font-semibold text-fg">Comparing schedules</h3>
         <button
           onClick={onClose}
-          className="text-gray-400 hover:text-gray-700 text-lg leading-none cursor-pointer"
+          className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
           aria-label="Close comparison"
         >
-          ✕
+          <X size={16} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>
 
       {/* Side-by-side on desktop, stacked on mobile */}
-      <div className="flex flex-col md:flex-row flex-1 overflow-y-auto md:overflow-hidden divide-y md:divide-y-0 md:divide-x divide-gray-100">
+      <div className="flex flex-1 flex-col divide-y divide-line overflow-y-auto md:flex-row md:divide-x md:divide-y-0 md:overflow-hidden">
         {(
           [
             { sched: scheduleA, cm: cmA, idx: idxA },
             { sched: scheduleB, cm: cmB, idx: idxB },
           ] as const
         ).map(({ sched, cm, idx }) => (
-          <div key={idx} className="flex-1 flex flex-col overflow-y-auto p-4">
-            {/* Card header */}
-            <div className="flex items-center justify-between mb-3 flex-shrink-0">
+          <div key={idx} className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <div className="flex flex-shrink-0 items-center justify-between">
               <div>
-                <p className="text-sm font-bold text-gray-950">
+                <p className="text-sm font-semibold text-fg">
                   Schedule {idx + 1}
                 </p>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-muted">
                   {sched.daysOnCampus} day{sched.daysOnCampus !== 1 ? "s" : ""}{" "}
-                  on campus
-                  {" · "}
-                  {sched.totalGap === 0
-                    ? "no gaps"
-                    : `${Math.round((sched.totalGap / 60) * 10) / 10}h gaps`}
+                  on campus · {gapLabel(sched.totalGap)}
                 </p>
               </div>
-              {sched.avgRating !== null ? (
-                <span
-                  className={`text-xs font-bold px-2.5 py-1 rounded-full ${ratingBadge(sched.avgRating)}`}
-                >
-                  {sched.avgRating.toFixed(2)} ★
-                </span>
-              ) : (
-                <span className="text-xs text-gray-300 bg-gray-50 px-2.5 py-1 rounded-full">
-                  no ratings
-                </span>
-              )}
+              <RatingPill rating={sched.avgRating} />
             </div>
 
-            {/* Week grid */}
-            <WeekGrid sections={sched.sections} colorMap={cm} height={170} />
+            <div className="flex-shrink-0">
+              <WeekGrid sections={sched.sections} colorMap={cm} height={200} />
+            </div>
 
-            {/* Section list */}
-            <div className="mt-3 flex flex-col gap-1 flex-shrink-0">
+            <ul className="flex flex-shrink-0 flex-col gap-1">
               {sched.sections.map((s) => {
                 const r =
                   s.overall_rating !== null ? Number(s.overall_rating) : null;
                 const dot =
-                  cm.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-gray-400";
+                  cm.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-muted";
                 return (
-                  <div
+                  <li
                     key={`${s.class_nbr}-${s.class_section}`}
                     className="flex items-center gap-2 text-xs"
                   >
-                    <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${dot}`}
-                    />
-                    <span className="font-medium text-gray-800 w-16 flex-shrink-0">
+                    <span className={`size-2 flex-shrink-0 rounded-full ${dot}`} />
+                    <span className="w-20 flex-shrink-0 whitespace-nowrap font-medium text-fg">
                       {s.subject} {s.catalog_nbr}
                     </span>
-                    <span className="text-gray-500">
+                    <span className="text-muted">
                       {formatDays(s.days)}
-                      {s.start_time && s.end_time && (
-                        <>
-                          {" "}
-                          · {formatTime(s.start_time)}–{formatTime(s.end_time)}
-                        </>
-                      )}
+                      {s.start_time &&
+                        s.end_time &&
+                        ` · ${formatTime(s.start_time)}–${formatTime(s.end_time)}`}
                     </span>
                     {r !== null && (
-                      <span
-                        className={`ml-auto font-semibold ${ratingColor(r)}`}
-                      >
-                        {r.toFixed(1)}★
+                      <span className={`ml-auto font-semibold ${ratingColor(r)}`}>
+                        {r.toFixed(1)}
                       </span>
                     )}
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </div>
         ))}
       </div>
@@ -410,32 +426,25 @@ export default function GeneratedSchedulesPanel({
 
   if (!hasGenerated) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <div className="w-14 h-14 bg-green-100 rounded-2xl flex items-center justify-center mb-4">
-          <div className="w-7 h-7 bg-green-600 rounded-md" />
-        </div>
-        <p className="text-gray-950 font-semibold text-lg mb-1">
-          Generate conflict-free schedules
-        </p>
-        <p className="text-gray-400 text-sm max-w-xs">
-          Add your courses and click "Generate Schedules" — we'll find every
-          valid combination sorted by professor rating.
-        </p>
-      </div>
+      <EmptyState
+        icon={<CalendarRange size={20} strokeWidth={2} />}
+        title="Generate conflict-free schedules"
+      >
+        Add your courses and choose “Generate schedules”. We'll find every
+        valid combination, sorted by professor rating.
+      </EmptyState>
     );
   }
 
   if (schedules.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <p className="text-gray-950 font-semibold text-lg mb-1">
-          No valid schedules found
-        </p>
-        <p className="text-gray-400 text-sm max-w-xs">
-          All combinations have conflicts. Try widening filters, removing
-          blocked times, or adding different courses.
-        </p>
-      </div>
+      <EmptyState
+        icon={<CalendarX size={20} strokeWidth={2} />}
+        title="No valid schedules found"
+      >
+        Every combination has a conflict. Try widening filters, removing
+        blocked times, or swapping a course.
+      </EmptyState>
     );
   }
 
@@ -472,22 +481,20 @@ export default function GeneratedSchedulesPanel({
   const compareOpen = compareMode && compareSelected.length === 2;
 
   return (
-    <div className="w-full max-w-3xl mx-auto">
-      {/* ── Sort bar + Compare toggle ──────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        {/* Summary */}
-        <p className="text-gray-500 text-sm">
-          <span className="font-semibold text-gray-950">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      {/* ── Summary · sort · compare ───────────────────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted">
+          <span className="font-semibold text-fg">
             {sorted.length} schedule{sorted.length !== 1 ? "s" : ""}
           </span>{" "}
           found
         </p>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Sort pills */}
-          <div className="overflow-x-auto max-w-full md:max-w-none">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
+          <div className="fade-x max-w-full overflow-x-auto md:max-w-none">
             <div
-              className="flex rounded-lg overflow-hidden border border-gray-200 min-w-max"
+              className="flex min-w-max divide-x divide-line overflow-hidden rounded-md border border-line"
               role="radiogroup"
               aria-label="Sort schedules by"
             >
@@ -497,11 +504,7 @@ export default function GeneratedSchedulesPanel({
                   role="radio"
                   aria-checked={sortMode === key}
                   onClick={() => setSortMode(key)}
-                  className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    sortMode === key
-                      ? "bg-gray-950 text-white"
-                      : "bg-white text-gray-600 hover:bg-gray-50"
-                  }`}
+                  className={toggleBtn(sortMode === key)}
                 >
                   {label}
                 </button>
@@ -509,26 +512,27 @@ export default function GeneratedSchedulesPanel({
             </div>
           </div>
 
-          {/* Compare toggle */}
-          {/* Turning compare off also clears selected schedule indexes. */}
+          {/* Turning compare off also clears the selection. */}
           <button
             onClick={() => {
               setCompareMode((m) => !m);
               setCompare([]);
             }}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-              compareMode
-                ? "bg-gray-950 text-white border-gray-950"
-                : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-            }`}
+            aria-pressed={compareMode}
+            className={`rounded-md border border-line ${toggleBtn(compareMode)}`}
           >
-            {compareMode ? "✕ Cancel compare" : "⊞ Compare"}
+            {compareMode ? (
+              <X size={14} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <Columns2 size={14} strokeWidth={2} aria-hidden="true" />
+            )}
+            {compareMode ? "Cancel compare" : "Compare"}
           </button>
         </div>
       </div>
 
       {compareMode && compareSelected.length < 2 && (
-        <p className="text-gray-400 text-xs mb-4 text-center">
+        <p className="text-center text-xs text-muted">
           Select {2 - compareSelected.length} more schedule
           {2 - compareSelected.length !== 1 ? "s" : ""} to compare
         </p>
@@ -539,120 +543,89 @@ export default function GeneratedSchedulesPanel({
         const cm = courseColorMap(sched.sections);
         const courseKeys = [...cm.keys()];
         const isSelected = compareSelected.includes(idx);
+        const nbrsOpen = openNbrCards.has(idx);
 
         return (
-          <div
+          <article
             key={idx}
-            className={`bg-white border rounded-2xl mb-5 overflow-hidden shadow-sm transition-all duration-150 ${
+            className={`overflow-hidden rounded-xl border bg-surface transition-colors ${
               compareMode && isSelected
-                ? "border-green-400 ring-2 ring-green-300"
-                : "border-gray-200"
+                ? "border-accent ring-1 ring-accent"
+                : "border-line"
             }`}
           >
             {/* Card header */}
-            <div className="px-4 md:px-6 py-4 border-b border-gray-100 flex items-center gap-3">
-              {/* Compare checkbox */}
+            <header className="flex items-center gap-3 border-b border-line px-4 py-4 md:px-6">
               {compareMode && (
                 <input
                   type="checkbox"
                   checked={isSelected}
                   onChange={() => toggleCompare(idx)}
-                  className="w-4 h-4 accent-green-600 cursor-pointer flex-shrink-0"
+                  className="size-4 flex-shrink-0 cursor-pointer accent-accent"
                   aria-label={`Select schedule ${idx + 1} for comparison`}
                 />
               )}
 
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-gray-950">
-                    Schedule {idx + 1}
-                  </h3>
-                  {/* Metadata — inline on desktop, hidden on mobile (shown as subtitle below) */}
-                  <span className="hidden md:inline text-xs text-gray-400">
-                    {sched.daysOnCampus} day
-                    {sched.daysOnCampus !== 1 ? "s" : ""}
-                  </span>
-                  {sched.totalGap > 0 && (
-                    <span className="hidden md:inline text-xs text-gray-400">
-                      · {Math.round(sched.totalGap / 6) / 10}h gaps
-                    </span>
-                  )}
-                  {sched.totalGap === 0 && (
-                    <span className="hidden md:inline text-xs text-green-600">
-                      · no gaps
-                    </span>
-                  )}
-                </div>
-                {/* Mobile-only subtitle: days · gaps on their own line */}
-                <p className="md:hidden text-xs text-gray-400 mt-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <h3 className="text-base font-semibold text-fg">
+                  Schedule {idx + 1}
+                </h3>
+                <p className="text-xs text-muted">
                   {sched.daysOnCampus} day{sched.daysOnCampus !== 1 ? "s" : ""}
-                  {sched.totalGap > 0 &&
-                    ` · ${Math.round(sched.totalGap / 6) / 10}h gaps`}
-                  {sched.totalGap === 0 && (
-                    <span className="text-green-600"> · no gaps</span>
-                  )}
-                </p>
-                <p className="text-gray-400 text-xs mt-0.5">
+                  {" · "}
+                  {gapLabel(sched.totalGap)}
+                  {" · "}
                   {sched.sections.length} section
                   {sched.sections.length !== 1 ? "s" : ""}
                 </p>
               </div>
 
-              {/* Avg rating badge */}
-              {sched.avgRating !== null ? (
-                <span
-                  className={`text-xs md:text-sm font-bold px-2 md:px-3 py-0.5 md:py-1 rounded-full flex-shrink-0 ${ratingBadge(sched.avgRating)}`}
-                >
-                  {sched.avgRating.toFixed(2)} ★ avg
-                </span>
-              ) : (
-                <span className="text-xs text-gray-300 bg-gray-50 px-2 md:px-3 py-0.5 md:py-1 rounded-full flex-shrink-0">
-                  no ratings
-                </span>
-              )}
+              <RatingPill rating={sched.avgRating} suffix=" avg" />
 
-              {/* Class numbers toggle */}
               <button
                 onClick={() => toggleNbrs(idx)}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-colors cursor-pointer flex-shrink-0 ${
-                  openNbrCards.has(idx)
-                    ? "bg-gray-950 text-white border-gray-950"
-                    : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                }`}
+                aria-expanded={nbrsOpen}
+                className={`flex-shrink-0 rounded-md border border-line ${toggleBtn(nbrsOpen)}`}
                 title="Show class numbers"
               >
-                # Class Nbrs
+                <Hash size={14} strokeWidth={2} aria-hidden="true" />
+                <span className="hidden sm:inline">Class numbers</span>
               </button>
-            </div>
+            </header>
 
             {/* Class numbers panel */}
-            {openNbrCards.has(idx) && (
-              <div className="px-4 md:px-6 py-3 border-b border-gray-100 bg-gray-50">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
-                    Class Numbers
+            {nbrsOpen && (
+              <div className="flex flex-col gap-2 border-b border-line bg-surface-2 px-4 py-3 md:px-6">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted">
+                    Class numbers
                   </span>
                   <button
                     onClick={() => copyNbrs(idx, sched.sections)}
-                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                       copiedIdx === idx
-                        ? "bg-green-600 text-white border-green-600"
-                        : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                        ? "border-transparent bg-success-tint text-success"
+                        : "border-line bg-surface text-fg hover:bg-surface-2"
                     }`}
                   >
-                    {copiedIdx === idx ? "✓ Copied!" : "Copy all"}
+                    {copiedIdx === idx ? (
+                      <Check size={14} strokeWidth={2} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    {copiedIdx === idx ? "Copied" : "Copy all"}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {sched.sections.map((s) => (
                     <div
                       key={s.class_nbr}
-                      className="flex flex-col items-center bg-white border border-gray-200 rounded-lg px-3 py-1.5 min-w-[64px]"
+                      className="flex min-w-16 flex-col items-center gap-1 rounded-sm border border-line bg-surface px-3 py-1"
                     >
-                      <span className="text-[10px] text-gray-400 leading-none mb-0.5">
+                      <span className="text-xs text-muted">
                         {s.subject} {s.catalog_nbr}
                       </span>
-                      <span className="text-sm font-bold text-gray-950 font-mono leading-none">
+                      <span className="font-mono text-sm font-semibold text-fg">
                         {s.class_nbr}
                       </span>
                     </div>
@@ -661,91 +634,88 @@ export default function GeneratedSchedulesPanel({
               </div>
             )}
 
-            {/* Course color legend */}
-            <div className="px-4 md:px-6 pt-4 flex flex-wrap gap-2">
-              {courseKeys.map((k) => (
-                <span
-                  key={k}
-                  className={`text-xs text-white font-semibold px-2.5 py-1 rounded-md ${cm.get(k)}`}
-                >
-                  {k}
-                </span>
-              ))}
-            </div>
-
-            {/* Compact section list */}
-            {/* This is a quick textual summary; the week grid below gives
-                the true collision/shape visualization. */}
-            <div className="px-4 md:px-6 pt-3 pb-1 flex flex-col gap-2">
-              {sched.sections.map((s) => {
-                const r =
-                  s.overall_rating !== null ? Number(s.overall_rating) : null;
-                const dot =
-                  cm.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-gray-400";
-                const isLocked = lockedClassNbrs.has(String(s.class_nbr));
-                return (
-                  <div
-                    key={`${s.class_nbr}-${s.class_section}`}
-                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+            <div className="flex flex-col gap-4 px-4 py-4 md:px-6 md:pb-6">
+              {/* Course color legend */}
+              <div className="flex flex-wrap gap-2">
+                {courseKeys.map((k) => (
+                  <span
+                    key={k}
+                    className={`rounded-sm px-2 py-1 text-xs font-semibold text-on-course ${cm.get(k)}`}
                   >
-                    <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${dot}`}
-                    />
-                    <span className="font-medium text-gray-800 flex-shrink-0">
-                      {s.subject} {s.catalog_nbr}
-                    </span>
-                    <span className="text-gray-400 text-xs flex-shrink-0">
-                      {s.component} §{s.class_section}
-                    </span>
-                    <span className="text-gray-600 text-xs">
-                      {formatDays(s.days)}
-                      {s.start_time && s.end_time && (
-                        <span className="text-gray-400">
-                          {" · "}
-                          {formatTime(s.start_time)}–{formatTime(s.end_time)}
+                    {k}
+                  </span>
+                ))}
+              </div>
+
+              {/* Text summary; the week grid below shows the shape. */}
+              <ul className="flex flex-col gap-2">
+                {sched.sections.map((s) => {
+                  const r =
+                    s.overall_rating !== null ? Number(s.overall_rating) : null;
+                  const dot =
+                    cm.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-muted";
+                  const isLocked = lockedClassNbrs.has(String(s.class_nbr));
+                  return (
+                    <li
+                      key={`${s.class_nbr}-${s.class_section}`}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+                    >
+                      <span className={`size-2 flex-shrink-0 rounded-full ${dot}`} />
+                      <span className="flex-shrink-0 font-medium text-fg">
+                        {s.subject} {s.catalog_nbr}
+                      </span>
+                      <span className="flex-shrink-0 text-xs text-muted">
+                        {s.component} §{s.class_section}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {formatDays(s.days)}
+                        {s.start_time &&
+                          s.end_time &&
+                          ` · ${formatTime(s.start_time)}–${formatTime(s.end_time)}`}
+                      </span>
+                      {s.instructor_name && (
+                        <span className="flex w-full items-center gap-2 text-xs text-muted md:ml-auto md:w-auto">
+                          {s.instructor_name}
+                          {r !== null && (
+                            <span className={`font-semibold ${ratingColor(r)}`}>
+                              {r.toFixed(1)}
+                              {s.num_evals ? (
+                                <span className="font-normal text-muted">
+                                  {" "}
+                                  ({s.num_evals})
+                                </span>
+                              ) : null}
+                            </span>
+                          )}
+                          {/* Lock/unlock section globally (parent owns state). */}
+                          <button
+                            onClick={() => onLock(s)}
+                            title={isLocked ? "Unlock" : "Lock this section"}
+                            aria-label={isLocked ? "Unlock section" : "Lock section"}
+                            aria-pressed={isLocked}
+                            className={`rounded-sm border p-1 transition-colors cursor-pointer ${
+                              isLocked
+                                ? "border-transparent bg-accent text-on-accent"
+                                : "border-line text-muted hover:text-fg"
+                            }`}
+                          >
+                            <Pin size={12} strokeWidth={2} aria-hidden="true" />
+                          </button>
                         </span>
                       )}
-                    </span>
-                    {s.instructor_name && (
-                      <span className="text-gray-400 text-xs flex items-center gap-1.5 w-full md:w-auto md:ml-auto">
-                        {s.instructor_name}
-                        {r !== null && (
-                          <span className={`font-semibold ${ratingColor(r)}`}>
-                            {r.toFixed(1)}★
-                            {s.num_evals ? (
-                              <span className="text-gray-300 font-normal">
-                                {" "}
-                                ({s.num_evals})
-                              </span>
-                            ) : null}
-                          </span>
-                        )}
-                        <button
-                          // Lock/unlock section globally (parent owns the state).
-                          onClick={() => onLock(s)}
-                          title={isLocked ? "Unlock" : "Lock this section"}
-                          className={`text-[10px] px-1.5 py-0.5 rounded-full border cursor-pointer transition-colors ${
-                            isLocked
-                              ? "bg-green-100 border-green-300 text-green-700"
-                              : "border-gray-200 text-gray-400 hover:border-green-300 hover:text-green-600"
-                          }`}
-                        >
-                          📌
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                    </li>
+                  );
+                })}
+              </ul>
 
-            {/* Week grid */}
-            <div className="px-4 md:px-6 pb-5 mt-3 overflow-x-auto">
-              <div style={{ minWidth: 260 }}>
-                <WeekGrid sections={sched.sections} colorMap={cm} />
+              {/* Week grid */}
+              <div className="overflow-x-auto">
+                <div className="min-w-64">
+                  <WeekGrid sections={sched.sections} colorMap={cm} />
+                </div>
               </div>
             </div>
-          </div>
+          </article>
         );
       })}
 
