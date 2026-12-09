@@ -309,6 +309,11 @@ button:active:not(:disabled):not([data-press="off"]) {
     animation: enter var(--duration-slow) var(--ease-out) both;
   }
 
+  /* ── Fade: scrims and backdrops appear without movement ──────────────── */
+  .fade-in {
+    animation: fade-in var(--duration-base) var(--ease-out) both;
+  }
+
   /* ── Failure: a short, exaggerated shake so the moment registers ──────── */
   @keyframes shake {
     0%,
