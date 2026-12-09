@@ -19,7 +19,7 @@ jobs:
         run: pip install scrapy psycopg[binary] python-dotenv
 
       - name: Run class offerings spider
-        working-directory: EasyApps/scrapers
+        working-directory: CalPolySchedule/EasyApps/scrapers
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: scrapy crawl class_offerings
