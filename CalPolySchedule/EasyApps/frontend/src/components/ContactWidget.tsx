@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Check, MessageSquare, X } from "lucide-react";
-import { Spinner } from "./ui.tsx";
+import { IconSwap, Spinner } from "./ui.tsx";
 
 type FormState = { name: string; email: string; message: string };
 type Status = "idle" | "submitting" | "success" | "error";
@@ -12,6 +12,8 @@ export default function ContactWidget() {
   const [open, setOpen]     = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [form, setForm]     = useState<FormState>(EMPTY);
+  // Bumped on each failed send so the error re-shakes on repeat failures.
+  const [failures, setFailures] = useState(0);
 
   // Lock body scroll while panel is open (mobile bottom-sheet UX)
   useEffect(() => {
@@ -36,8 +38,13 @@ export default function ContactWidget() {
         body: JSON.stringify(form),
       });
       if (res.ok) { setStatus("success"); setForm(EMPTY); }
-      else setStatus("error");
-    } catch { setStatus("error"); }
+      else fail();
+    } catch { fail(); }
+  }
+
+  function fail() {
+    setStatus("error");
+    setFailures((n) => n + 1);
   }
 
   const field = (key: keyof FormState) => ({
@@ -53,7 +60,7 @@ export default function ContactWidget() {
     <>
       {/* ── Backdrop (mobile only) ── */}
       <div
-        className={`fixed inset-0 z-50 bg-scrim transition-opacity duration-300 md:hidden ${
+        className={`fixed inset-0 z-50 bg-scrim transition-opacity duration-200 md:hidden ${
           open ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
         }`}
         onClick={() => setOpen(false)}
@@ -85,7 +92,7 @@ export default function ContactWidget() {
 
           {status === "success" ? (
             <div className="flex flex-col items-center gap-1 py-6 text-center">
-              <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-success-tint text-success">
+              <div className="pop-in mb-2 flex size-12 items-center justify-center rounded-full bg-success-tint text-success">
                 <Check size={20} strokeWidth={2} aria-hidden="true" />
               </div>
               <p className="text-sm font-semibold text-fg">Message sent</p>
@@ -133,7 +140,7 @@ export default function ContactWidget() {
               </label>
 
               {status === "error" && (
-                <p role="alert" className="rounded-md bg-danger-tint px-3 py-2 text-xs text-danger">
+                <p key={failures} role="alert" className="shake rounded-md bg-danger-tint px-3 py-2 text-xs text-danger">
                   Something went wrong. Please try again.
                 </p>
               )}
@@ -142,7 +149,7 @@ export default function ContactWidget() {
               <button
                 type="submit"
                 disabled={status === "submitting"}
-                className="flex w-full items-center justify-center gap-2 rounded-md bg-accent py-2 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-accent py-2 text-sm font-semibold text-on-accent transition hover:bg-accent-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {status === "submitting" && <Spinner />}
                 {status === "submitting" ? "Sending…" : "Send message"}
@@ -155,16 +162,18 @@ export default function ContactWidget() {
       {/* ── Trigger: neutral secondary so it doesn't compete with the page's
           primary action. ── */}
       <button
-        className="elevated fixed right-6 bottom-6 z-50 flex size-12 items-center justify-center rounded-full border border-line bg-raised text-fg transition-colors hover:bg-surface-2 cursor-pointer"
+        className="elevated fixed right-6 bottom-6 z-50 flex size-12 items-center justify-center rounded-full border border-line bg-raised text-fg transition hover:bg-surface-2 cursor-pointer"
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? "Close contact form" : "Contact us"}
         aria-expanded={open}
       >
-        {open ? (
-          <X size={20} strokeWidth={2} aria-hidden="true" />
-        ) : (
-          <MessageSquare size={20} strokeWidth={2} aria-hidden="true" />
-        )}
+        <IconSwap swapKey={open ? "close" : "open"}>
+          {open ? (
+            <X size={20} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <MessageSquare size={20} strokeWidth={2} aria-hidden="true" />
+          )}
+        </IconSwap>
       </button>
     </>
   );
