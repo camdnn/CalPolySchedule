@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, m } from "motion/react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
+import { DURATION, EASE_OUT } from "../utils/motion.ts";
 
 // Shared presentational pieces so every view's label, empty, loading and
 // error states look and behave the same.
@@ -52,7 +54,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center gap-2 py-16 text-center"
+      className="enter flex flex-col items-center justify-center gap-2 py-16 text-center"
     >
       <div className="mb-2 flex size-12 items-center justify-center rounded-lg bg-danger-tint text-danger">
         <AlertTriangle size={20} strokeWidth={2} aria-hidden="true" />
@@ -69,6 +71,61 @@ export function ErrorState({
         </button>
       )}
     </div>
+  );
+}
+
+// Swaps one icon for another: the new icon takes its place immediately while
+// the outgoing one blurs out (popLayout), so the swap reads as a change of
+// state rather than a flicker. `swapKey` identifies the current icon.
+export function IconSwap({
+  swapKey,
+  children,
+}: {
+  swapKey: string;
+  children: ReactNode;
+}) {
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <m.span
+        key={swapKey}
+        className="flex"
+        initial={{ opacity: 0, scale: 0.95, filter: "blur(2px)" }}
+        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+        exit={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
+        transition={{ duration: DURATION.fast, ease: EASE_OUT }}
+      >
+        {children}
+      </m.span>
+    </AnimatePresence>
+  );
+}
+
+// Rolls each digit like an odometer instead of swapping the number, so a
+// change in count reads as "went up / went down". Columns are keyed from the
+// right so the ones digit stays the ones digit when the length changes.
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+export function Odometer({ value }: { value: number }) {
+  const digits = String(value).split("").map(Number);
+  return (
+    <span className="inline-flex tabular-nums">
+      <span className="sr-only">{value}</span>
+      {digits.map((d, i) => (
+        <span
+          key={digits.length - i}
+          aria-hidden="true"
+          className="inline-block h-[1lh] overflow-hidden"
+        >
+          <span
+            className="flex flex-col transition-transform duration-250 ease-in-out"
+            style={{ transform: `translateY(${-d * 10}%)` }}
+          >
+            {DIGITS.map((n) => (
+              <span key={n}>{n}</span>
+            ))}
+          </span>
+        </span>
+      ))}
+    </span>
   );
 }
 

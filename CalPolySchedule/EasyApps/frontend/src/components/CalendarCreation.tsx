@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { AnimatePresence, m } from "motion/react";
 import { pickDefaultTerm, type Term } from "../utils/termHelper.ts";
 import {
   isCourseList,
@@ -27,6 +28,7 @@ import LoadingStatus from "./LoadingStatus.tsx";
 import GettingStarted from "./GettingStarted.tsx";
 import ThemeToggle from "./ThemeToggle.tsx";
 import { FieldLabel, ErrorState, ResultsSkeleton, Spinner } from "./ui.tsx";
+import { DURATION, EASE_OUT, move } from "../utils/motion.ts";
 import {
   CalendarDays,
   ChevronDown,
@@ -487,10 +489,8 @@ export default function Dashboard() {
   const inputCls =
     "w-full rounded-sm border border-line bg-surface px-3 py-2 text-base text-fg outline-none placeholder:text-muted focus:border-accent";
   const toggleCls = (on: boolean) =>
-    `rounded-sm px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-      on
-        ? "bg-accent-tint text-accent-ink"
-        : "text-fg hover:bg-surface"
+    `rounded-sm px-3 py-2 text-sm font-medium transition cursor-pointer ${
+      on ? "bg-accent-tint text-accent-ink" : "text-fg hover:bg-surface"
     }`;
   const removeBtnCls =
     "rounded-sm p-1 text-muted hover:bg-surface hover:text-danger cursor-pointer";
@@ -535,7 +535,7 @@ export default function Dashboard() {
         {/* ── Sidebar backdrop (mobile only) ───────────────────────────── */}
         {sidebarOpen && (
           <div
-            className="fixed inset-x-0 top-14 bottom-0 z-30 bg-scrim md:hidden"
+            className="fade-in fixed inset-x-0 top-14 bottom-0 z-30 bg-scrim md:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
@@ -544,7 +544,7 @@ export default function Dashboard() {
         {/* Mobile: drawer below the 56px header. Desktop: full-height column.
             Groups scroll internally; the action footer never moves. */}
         <aside
-          className={`fixed md:static top-14 bottom-0 md:h-full left-0 z-40 flex w-80 flex-shrink-0 flex-col border-r border-line bg-surface transform transition-transform duration-300 ease-in-out md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
+          className={`fixed md:static top-14 bottom-0 md:h-full left-0 z-40 flex w-80 flex-shrink-0 flex-col border-r border-line bg-surface transform transition-transform duration-250 ease-out md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
             <div className="hidden items-center justify-between pt-1 pl-2 md:flex">
@@ -701,11 +701,11 @@ export default function Dashboard() {
                 size={16}
                 strokeWidth={2}
                 aria-hidden="true"
-                className={`text-muted transition-transform ${refineOpen ? "rotate-180" : ""}`}
+                className={`text-muted transition-transform duration-200 ${refineOpen ? "rotate-180" : ""}`}
               />
             </button>
             {refineOpen && (
-              <div id="refine-panel" className="flex flex-col gap-4">
+              <div id="refine-panel" className="reveal flex flex-col gap-4">
               {/* ── Group 2: Filters ──────────────────────────────────── */}
               <SidebarGroup title="Filters">
                 <div className="flex flex-col gap-2">
@@ -735,6 +735,7 @@ export default function Dashboard() {
 
                 <button
                   role="switch"
+                  data-press="off"
                   aria-checked={openOnly}
                   onClick={() => setOpenOnly((v) => !v)}
                   className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
@@ -792,14 +793,16 @@ export default function Dashboard() {
                       size={14}
                       strokeWidth={2}
                       aria-hidden="true"
-                      className={`transition-transform ${showBlockGrid ? "rotate-180" : ""}`}
+                      className={`transition-transform duration-200 ${showBlockGrid ? "rotate-180" : ""}`}
                     />
                   </button>
                   {showBlockGrid && (
-                    <WeekBlockGrid
-                      value={blockedSlots}
-                      onChange={setBlockedSlots}
-                    />
+                    <div className="reveal">
+                      <WeekBlockGrid
+                        value={blockedSlots}
+                        onChange={setBlockedSlots}
+                      />
+                    </div>
                   )}
                 </div>
               </SidebarGroup>
@@ -834,6 +837,7 @@ export default function Dashboard() {
                       <button
                         key={mode}
                         role="radio"
+                        data-press="off"
                         aria-checked={daysMode === mode}
                         onClick={() => setDaysMode(mode)}
                         className={`flex-1 py-2 text-sm font-medium transition-colors cursor-pointer ${
@@ -922,7 +926,7 @@ export default function Dashboard() {
         {/* pointer-events-none + overflow-hidden when drawer is open: prevents
             scroll and interaction behind the backdrop. */}
         <main
-          className={`h-full min-h-0 flex-1 overflow-x-hidden bg-bg p-4 md:p-8 ${sidebarOpen ? "overflow-hidden pointer-events-none" : "overflow-y-auto"}`}
+          className={`relative h-full min-h-0 flex-1 overflow-x-hidden bg-bg p-4 md:p-8 ${sidebarOpen ? "overflow-hidden pointer-events-none" : "overflow-y-auto"}`}
         >
           {/* Returning visitor: their work was restored. */}
           {showWelcomeBack && (
@@ -969,13 +973,19 @@ export default function Dashboard() {
                 role="tab"
                 aria-selected={viewMode === mode}
                 onClick={onSelect}
-                className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium transition-colors cursor-pointer ${
-                  viewMode === mode
-                    ? "border-accent text-fg"
-                    : "border-transparent text-muted hover:text-fg"
+                className={`relative min-h-11 px-4 text-sm font-medium transition cursor-pointer ${
+                  viewMode === mode ? "text-fg" : "text-muted hover:text-fg"
                 }`}
               >
                 {label}
+                {/* One shared underline slides to the selected tab. */}
+                {viewMode === mode && (
+                  <m.span
+                    layoutId="results-tab-underline"
+                    transition={{ ...move, duration: DURATION.base }}
+                    className="absolute inset-x-0 -bottom-px h-0.5 bg-accent"
+                  />
+                )}
               </button>
             ))}
           </div>
@@ -1001,6 +1011,17 @@ export default function Dashboard() {
             </div>
           )}
 
+          {/* Switching tabs crossfades (with a slight blur) and the new view
+              takes its place immediately. Keyed on the tab only, so loading →
+              results inside one tab doesn't crossfade. */}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.div
+              key={viewMode}
+              initial={{ opacity: 0, filter: "blur(2px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, filter: "blur(2px)" }}
+              transition={{ duration: DURATION.base, ease: EASE_OUT }}
+            >
           {/* Before there's anything to show: the steps, with progress. */}
           {(!canSearch || (viewMode === "schedules" && !hasGenerated)) &&
           !isGenerating &&
@@ -1067,6 +1088,8 @@ export default function Dashboard() {
               />
             </>
           )}
+            </m.div>
+          </AnimatePresence>
         </main>
       </div>
     </div>

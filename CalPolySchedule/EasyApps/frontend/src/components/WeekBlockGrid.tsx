@@ -199,7 +199,7 @@ export default function WeekBlockGrid({ value, onChange }: WeekBlockGridProps) {
                       key={slotIdx}
                       data-day={dayIdx}
                       data-slot={slotIdx}
-                      className={`h-4 cursor-crosshair transition-colors duration-75 md:h-3 ${
+                      className={`h-4 cursor-crosshair md:h-3 ${
                         slotIdx % 2 === 0 && slotIdx > 0 ? "border-t border-line" : ""
                       } ${blocked ? "bg-accent-tint" : "hover:bg-surface-2"}`}
                       onPointerDown={(e) => handlePointerDown(e, dayIdx, slotIdx)}

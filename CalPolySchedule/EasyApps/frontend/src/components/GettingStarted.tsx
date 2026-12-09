@@ -71,8 +71,8 @@ export default function GettingStarted({
           aria-label="Setup progress"
         >
           <div
-            className="h-full rounded-full bg-accent transition-all duration-300"
-            style={{ width: `${(doneCount / steps.length) * 100}%` }}
+            className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-250 ease-out"
+            style={{ transform: `scaleX(${doneCount / steps.length})` }}
           />
         </div>
       </div>
@@ -109,7 +109,7 @@ export default function GettingStarted({
         <button
           key="generate"
           onClick={onGenerate}
-          className="flex min-h-11 w-full md:hidden items-center justify-center gap-2 rounded-md bg-accent text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover cursor-pointer"
+          className="flex min-h-11 w-full md:hidden items-center justify-center gap-2 rounded-md bg-accent text-sm font-semibold text-on-accent transition hover:bg-accent-hover cursor-pointer"
         >
           <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
           Generate schedules
@@ -119,7 +119,7 @@ export default function GettingStarted({
           <button
             key="add-courses"
             onClick={onAddCourses}
-            className="flex min-h-11 w-full items-center justify-center rounded-md border border-line bg-surface text-sm font-medium text-fg transition-colors hover:bg-surface-2 cursor-pointer"
+            className="flex min-h-11 w-full items-center justify-center rounded-md border border-line bg-surface text-sm font-medium text-fg transition hover:bg-surface-2 cursor-pointer"
           >
             Add courses
           </button>

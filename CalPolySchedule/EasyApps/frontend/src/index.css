@@ -5,9 +5,10 @@
    - All colors are OKLCH. Components only use these tokens (no palette
      classes, no hex). Tailwind's default palette/type/radius scales are
      cleared so off-system values fail loudly.
-   - Light values live in @theme and are the default; dark overrides re-tune
-     (not invert) the palette under [data-theme="dark"], set by the theme
-     toggle (see src/utils/theme.ts and the inline script in index.html).
+   - Light values live in @theme (the no-JS fallback); dark overrides re-tune
+     (not invert) the palette under [data-theme="dark"]. Dark is the default
+     theme: the inline script in index.html sets data-theme before first
+     paint, and the toggle switches it (see src/utils/theme.ts).
    ────────────────────────────────────────────────────────────────────────── */
 @theme {
   --color-*: initial;
@@ -77,14 +78,27 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+
+  /* Motion: two custom curves, nothing else. ease-out for anything entering
+     or leaving, ease-in-out for things moving across the screen. Clearing
+     the scale makes ease-in / linear fail loudly. */
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 :root {
+  /* Durations (mirrored in src/utils/motion.ts). All UI motion < 300ms. */
+  --duration-fast: 150ms; /* press, color, icon swaps */
+  --duration-base: 200ms; /* popovers, toggles, tabs */
+  --duration-slow: 250ms; /* drawers, panels, entrances */
   --elevation: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.08);
   color-scheme: light;
 }
 
-/* Dark theme: opt-in via the toggle, which sets data-theme on <html>. */
+/* Dark theme: the default (set by index.html unless light was saved). */
 :root[data-theme="dark"] {
   --color-bg: oklch(0.17 0.006 160);
   --color-surface: oklch(0.205 0.007 160);
@@ -147,6 +161,30 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+}
+
+/* Press feedback: buttons squash slightly so they feel physical. Uses the
+   individual `scale` property so it composes with translate utilities.
+   In the base layer, so a button's transition-* utility replaces this list:
+   such buttons use plain `transition` (which includes scale). Segmented
+   controls and toggle switches opt out with data-press="off" — squashing
+   reads as jitter there. */
+@layer base {
+  button {
+    transition-property: color, background-color, border-color, opacity, scale;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-out);
+  }
+  button:active:not(:disabled):not([data-press="off"]) {
+    scale: 0.97;
+  }
+}
+
+/* Theme switches recolor the page at once: set for one frame by setTheme. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 /* Hand-written component classes live in the components layer so
@@ -223,14 +261,14 @@ body {
     }
   }
   .ls-msg {
-    animation: ls-msg 0.25s ease-out both;
+    animation: ls-msg var(--duration-slow) var(--ease-out) both;
   }
 
   /* ── Contact widget panel ─────────────────────────────────────────────── */
   .cw-panel {
     transition:
-      opacity 0.25s ease,
-      transform 0.25s ease;
+      opacity var(--duration-slow) var(--ease-out),
+      transform var(--duration-slow) var(--ease-out);
   }
   .cw-panel[data-open="false"] {
     opacity: 0;
@@ -242,9 +280,14 @@ body {
     transform: translateY(0);
     pointer-events: auto;
   }
+  /* Desktop: grow out of the floating button it's anchored above. */
   @media (min-width: 768px) {
+    .cw-panel {
+      transform-origin: bottom right;
+      transition-duration: var(--duration-base);
+    }
     .cw-panel[data-open="false"] {
-      transform: translateY(12px) scale(0.96);
+      transform: translateY(8px) scale(0.95);
     }
   }
 
@@ -252,31 +295,114 @@ body {
   @keyframes pop-in {
     0% {
       opacity: 0;
-      transform: scale(0.6);
+      transform: scale(0.95);
     }
-    60% {
+    55% {
       opacity: 1;
-      transform: scale(1.12);
+      transform: scale(1.06);
     }
     100% {
       transform: scale(1);
     }
   }
   .pop-in {
-    animation: pop-in 0.35s ease-out both;
+    animation: pop-in var(--duration-slow) var(--ease-out) both;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .ls-dot,
-    .ls-msg,
-    .pop-in {
-      animation: none;
+  /* ── Enter: fade + slight scale for content that appears (error states) ─ */
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
     }
-    .ls-dot {
-      opacity: 0.5;
+  }
+  .enter {
+    animation: enter var(--duration-slow) var(--ease-out) both;
+  }
+
+  /* ── Fade: scrims and backdrops appear without movement ──────────────── */
+  .fade-in {
+    animation: fade-in var(--duration-base) var(--ease-out) both;
+  }
+
+  /* ── Failure: a short, exaggerated shake so the moment registers ──────── */
+  @keyframes shake {
+    0%,
+    100% {
+      transform: translateX(0);
     }
-    .cw-panel {
-      transition: none;
+    20%,
+    60% {
+      transform: translateX(-4px);
     }
+    40%,
+    80% {
+      transform: translateX(4px);
+    }
+  }
+  .shake {
+    animation: shake var(--duration-slow) var(--ease-in-out) both;
+  }
+
+  /* ── Reveal: collapsible content fades in and settles 4px down ────────── */
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .reveal {
+    animation: reveal var(--duration-base) var(--ease-out) both;
+  }
+
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────────────
+   One policy for the whole app: no movement or scaling, but state changes
+   still fade so they stay visible. Transitions keep only color/opacity
+   (transforms snap); keyframe motion becomes a short fade or stops. Motion
+   components follow the same rule via <MotionConfig reducedMotion="user">. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: color, background-color, border-color, opacity,
+      box-shadow !important;
+    scroll-behavior: auto !important;
+  }
+  button:active:not(:disabled) {
+    scale: none;
+  }
+  .ls-msg,
+  .pop-in,
+  .reveal,
+  .enter {
+    animation: fade-in 100ms var(--ease-out) both;
+  }
+  .shake,
+  .ls-dot,
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
+  }
+  .ls-dot {
+    opacity: 0.5;
+  }
+  .animate-spin {
+    border-top-color: currentColor;
+    opacity: 0.6;
+  }
+  .cw-panel[data-open="false"],
+  .cw-panel[data-open="true"] {
+    transform: none;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
 }

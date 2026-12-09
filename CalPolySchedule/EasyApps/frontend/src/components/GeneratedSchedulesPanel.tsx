@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { m } from "motion/react";
 import {
   CalendarRange,
   CalendarX,
@@ -14,7 +15,8 @@ import type {
   GeneratedSchedule,
   ScheduleRowProps,
 } from "../props/CaldendarProps.ts";
-import { EmptyState } from "./ui.tsx";
+import { EmptyState, IconSwap, Odometer } from "./ui.tsx";
+import { markShown, move, staggerIn, wasShown } from "../utils/motion.ts";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const GRID_START = 7; // 7 AM
@@ -186,7 +188,7 @@ function RatingPill({ rating, suffix = "" }: { rating: number | null; suffix?: s
 
 // Neutral toggle button used for sort, compare and class-number controls.
 function toggleBtn(on: boolean): string {
-  return `inline-flex items-center gap-1 whitespace-nowrap px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+  return `inline-flex items-center gap-1 whitespace-nowrap px-3 py-2 text-xs font-medium transition cursor-pointer ${
     on ? "bg-accent-tint text-accent-ink" : "bg-surface text-fg hover:bg-surface-2"
   }`;
 }
@@ -405,30 +407,43 @@ export default function GeneratedSchedulesPanel({
 }: GeneratedSchedulesPanelProps) {
   // `sortMode`: active ordering strategy for cards.
   // `compareMode`: whether checkboxes + drawer flow is active.
-  // `compareSelected`: schedule indexes currently selected for comparison.
+  // `compareSelected`: schedule ids currently selected for comparison.
+  // A schedule's id is its index in `schedules` (stable across re-sorts), so
+  // per-card state follows the card when sorting moves it.
   const [sortMode, setSortMode] = useState<SortMode>(defaultSort);
   const [compareMode, setCompareMode] = useState(false);
-  const [compareSelected, setCompare] = useState<number[]>([]); // indices into sorted list
+  const [compareSelected, setCompare] = useState<number[]>([]);
   // Tracks which schedule cards have their class-number panel expanded.
   const [openNbrCards, setOpenNbrCards] = useState<Set<number>>(new Set());
   // The card whose class numbers were just copied (or failed to copy). This is
   // the end of the user's task, so the confirmation stays put (no timeout).
-  // It's an index into the sorted list, so it clears on re-sort.
-  const [copied, setCopied] = useState<{ idx: number; ok: boolean } | null>(
-    null,
-  );
-  const copiedIdx = copied?.ok ? copied.idx : null;
+  // It clears on re-sort. `attempt` re-triggers the failure shake.
+  const [copied, setCopied] = useState<{
+    id: number;
+    ok: boolean;
+    attempt: number;
+  } | null>(null);
+  const copiedId = copied?.ok ? copied.id : null;
+  // Bumped per new result set so cards remount and stagger in again.
+  const [generation, setGeneration] = useState(0);
 
   // Reset compare + sort when new schedules arrive.
   // Done during render (not in a useEffect) so React skips the extra paint cycle.
   const [prevSchedules, setPrevSchedules] = useState(schedules);
   if (prevSchedules !== schedules) {
     setPrevSchedules(schedules);
+    setGeneration((g) => g + 1);
+    setOpenNbrCards(new Set());
     setSortMode(defaultSort);
     setCompareMode(false);
     setCompare([]);
     setCopied(null);
   }
+
+  // Stagger in only the first time this result set is shown (not when a tab
+  // switch remounts the panel with the same schedules).
+  const playEntrance = !wasShown(schedules);
+  useEffect(() => markShown(schedules), [schedules]);
 
   if (!hasGenerated) {
     return (
@@ -455,34 +470,38 @@ export default function GeneratedSchedulesPanel({
   }
 
   const sorted = sortSchedules(schedules, sortMode);
+  const idOf = new Map(schedules.map((sched, i) => [sched, i]));
+  // On-screen position (0-based) of a schedule id, for "Schedule N" labels.
+  const positionOf = (id: number) => sorted.indexOf(schedules[id]);
 
   // Toggle visibility of the per-card class-number quick panel.
-  function toggleNbrs(idx: number) {
+  function toggleNbrs(id: number) {
     setOpenNbrCards((prev) => {
       const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }
 
   // Copies one class number per line for easy pasting into registration tools.
-  async function copyNbrs(idx: number, sections: ScheduleRowProps[]) {
+  async function copyNbrs(id: number, sections: ScheduleRowProps[]) {
     const text = sections.map((s) => s.class_nbr).join("\n");
+    const attempt = (copied?.attempt ?? 0) + 1;
     try {
       await navigator.clipboard.writeText(text);
-      setCopied({ idx, ok: true });
+      setCopied({ id, ok: true, attempt });
     } catch {
-      setCopied({ idx, ok: false });
+      setCopied({ id, ok: false, attempt });
     }
   }
 
   // Keep a rolling selection of at most 2 schedules.
-  function toggleCompare(idx: number) {
+  function toggleCompare(id: number) {
     setCompare((prev) => {
-      if (prev.includes(idx)) return prev.filter((i) => i !== idx);
-      if (prev.length >= 2) return [prev[1], idx]; // drop oldest
-      return [...prev, idx];
+      if (prev.includes(id)) return prev.filter((i) => i !== id);
+      if (prev.length >= 2) return [prev[1], id]; // drop oldest
+      return [...prev, id];
     });
   }
 
@@ -495,7 +514,8 @@ export default function GeneratedSchedulesPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
           <span className="font-semibold text-fg">
-            {sorted.length} schedule{sorted.length !== 1 ? "s" : ""}
+            <Odometer value={sorted.length} /> schedule
+            {sorted.length !== 1 ? "s" : ""}
           </span>{" "}
           found
         </p>
@@ -511,6 +531,7 @@ export default function GeneratedSchedulesPanel({
                 <button
                   key={key}
                   role="radio"
+                  data-press="off"
                   aria-checked={sortMode === key}
                   onClick={() => {
                     setSortMode(key);
@@ -551,15 +572,22 @@ export default function GeneratedSchedulesPanel({
       )}
 
       {/* ── Schedule cards ─────────────────────────────────────────────── */}
+      {/* New result sets stagger in (capped so long lists don't drag);
+          re-sorting slides each card to its new position. */}
       {sorted.map((sched, idx) => {
+        const id = idOf.get(sched)!;
+        const entrance = staggerIn(idx, playEntrance);
         const cm = courseColorMap(sched.sections);
         const courseKeys = [...cm.keys()];
-        const isSelected = compareSelected.includes(idx);
-        const nbrsOpen = openNbrCards.has(idx);
+        const isSelected = compareSelected.includes(id);
+        const nbrsOpen = openNbrCards.has(id);
 
         return (
-          <article
-            key={idx}
+          <m.article
+            key={`${generation}-${id}`}
+            layout="position"
+            {...entrance}
+            transition={{ ...entrance.transition, layout: move }}
             className={`overflow-hidden rounded-xl border bg-surface transition-colors ${
               compareMode && isSelected
                 ? "border-accent ring-1 ring-accent"
@@ -572,7 +600,7 @@ export default function GeneratedSchedulesPanel({
                 <input
                   type="checkbox"
                   checked={isSelected}
-                  onChange={() => toggleCompare(idx)}
+                  onChange={() => toggleCompare(id)}
                   className="size-4 flex-shrink-0 cursor-pointer accent-accent"
                   aria-label={`Select schedule ${idx + 1} for comparison`}
                 />
@@ -595,7 +623,7 @@ export default function GeneratedSchedulesPanel({
               <RatingPill rating={sched.avgRating} suffix=" avg" />
 
               <button
-                onClick={() => toggleNbrs(idx)}
+                onClick={() => toggleNbrs(id)}
                 aria-expanded={nbrsOpen}
                 className={`flex-shrink-0 rounded-md border border-line ${toggleBtn(nbrsOpen)}`}
                 title="Show class numbers"
@@ -607,25 +635,27 @@ export default function GeneratedSchedulesPanel({
 
             {/* Class numbers panel */}
             {nbrsOpen && (
-              <div className="flex flex-col gap-2 border-b border-line bg-surface-2 px-4 py-3 md:px-6">
+              <div className="reveal flex flex-col gap-2 border-b border-line bg-surface-2 px-4 py-3 md:px-6">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted">
                     Class numbers
                   </span>
                   <button
-                    onClick={() => copyNbrs(idx, sched.sections)}
-                    className={`inline-flex items-center gap-1 rounded-md border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                      copiedIdx === idx
+                    onClick={() => copyNbrs(id, sched.sections)}
+                    className={`inline-flex items-center gap-1 rounded-md border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                      copiedId === id
                         ? "border-transparent bg-success-tint text-success"
                         : "border-line bg-surface text-fg hover:bg-surface-2"
                     }`}
                   >
-                    {copiedIdx === idx ? (
-                      <Check size={14} strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <Copy size={14} strokeWidth={2} aria-hidden="true" />
-                    )}
-                    {copiedIdx === idx ? "Copied" : "Copy all"}
+                    <IconSwap swapKey={copiedId === id ? "copied" : "copy"}>
+                      {copiedId === id ? (
+                        <Check size={14} strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <Copy size={14} strokeWidth={2} aria-hidden="true" />
+                      )}
+                    </IconSwap>
+                    {copiedId === id ? "Copied" : "Copy all"}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -643,7 +673,7 @@ export default function GeneratedSchedulesPanel({
                     </div>
                   ))}
                 </div>
-                {copied?.idx === idx &&
+                {copied?.id === id &&
                   (copied.ok ? (
                     <div
                       role="status"
@@ -663,7 +693,11 @@ export default function GeneratedSchedulesPanel({
                       </div>
                     </div>
                   ) : (
-                    <p role="alert" className="text-xs text-danger">
+                    <p
+                      key={copied.attempt}
+                      role="alert"
+                      className="shake text-xs text-danger"
+                    >
                       Couldn't copy automatically. Select the numbers above
                       and copy them by hand.
                     </p>
@@ -730,7 +764,7 @@ export default function GeneratedSchedulesPanel({
                             title={isLocked ? "Unlock" : "Lock this section"}
                             aria-label={isLocked ? "Unlock section" : "Lock section"}
                             aria-pressed={isLocked}
-                            className={`rounded-sm border p-1 transition-colors cursor-pointer ${
+                            className={`rounded-sm border p-1 transition cursor-pointer ${
                               isLocked
                                 ? "border-transparent bg-accent text-on-accent"
                                 : "border-line text-muted hover:text-fg"
@@ -752,18 +786,18 @@ export default function GeneratedSchedulesPanel({
                 </div>
               </div>
             </div>
-          </article>
+          </m.article>
         );
       })}
 
       {/* ── Compare drawer ─────────────────────────────────────────────── */}
       {compareOpen && (
         <CompareDrawer
-          // Selected indexes refer to the already-sorted list shown on screen.
-          scheduleA={sorted[compareSelected[0]]}
-          scheduleB={sorted[compareSelected[1]]}
-          idxA={compareSelected[0]}
-          idxB={compareSelected[1]}
+          // Selected ids index `schedules`; labels use on-screen positions.
+          scheduleA={schedules[compareSelected[0]]}
+          scheduleB={schedules[compareSelected[1]]}
+          idxA={positionOf(compareSelected[0])}
+          idxB={positionOf(compareSelected[1])}
           onClose={() => {
             setCompare([]);
             setCompareMode(false);
