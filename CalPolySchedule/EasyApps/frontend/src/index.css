@@ -298,6 +298,17 @@ button:active:not(:disabled):not([data-press="off"]) {
     animation: pop-in var(--duration-slow) var(--ease-out) both;
   }
 
+  /* ── Enter: fade + slight scale for content that appears (error states) ─ */
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+  }
+  .enter {
+    animation: enter var(--duration-slow) var(--ease-out) both;
+  }
+
   /* ── Failure: a short, exaggerated shake so the moment registers ──────── */
   @keyframes shake {
     0%,
@@ -350,7 +361,8 @@ button:active:not(:disabled):not([data-press="off"]) {
   }
   .ls-msg,
   .pop-in,
-  .reveal {
+  .reveal,
+  .enter {
     animation: fade-in 100ms var(--ease-out) both;
   }
   .shake,
