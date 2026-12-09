@@ -1,4 +1,6 @@
+import { CalendarSearch, MapPin, Pin, SearchX, Star, User } from "lucide-react";
 import type { ScheduleRowProps } from "../props/CaldendarProps.ts";
+import { EmptyState } from "./ui.tsx";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -27,27 +29,20 @@ function formatDays(d: string | null): string {
     .join(" · ");
 }
 
-// Rating → color class (text)
-function ratingColor(r: number | string | null): string {
-  if (r === null) return "text-gray-400";
-  const n = Number(r);
-  if (n >= 3.0) return "text-green-600";
-  if (n >= 2.0) return "text-yellow-500";
-  return "text-red-500";
+// Rating → semantic text color
+function ratingColor(r: number | null): string {
+  if (r === null) return "text-muted";
+  if (r >= 3.0) return "text-success";
+  if (r >= 2.0) return "text-warning";
+  return "text-danger";
 }
 
-// Component badge
-function componentBadge(comp: string): string {
-  switch (comp.toUpperCase()) {
-    case "LEC":
-      return "bg-blue-50 text-blue-700 border border-blue-200";
-    case "LAB":
-      return "bg-purple-50 text-purple-700 border border-purple-200";
-    case "ACT":
-      return "bg-orange-50 text-orange-700 border border-orange-200";
-    default:
-      return "bg-gray-100 text-gray-600 border border-gray-200";
-  }
+// Seats → semantic color (dot + text share the token)
+function seatTone(seats: number | null): { dot: string; text: string } {
+  if (seats === null) return { dot: "bg-muted", text: "text-muted" };
+  if (seats > 10) return { dot: "bg-success", text: "text-success" };
+  if (seats > 0) return { dot: "bg-warning", text: "text-warning" };
+  return { dot: "bg-danger", text: "text-danger" };
 }
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -72,37 +67,29 @@ export default function ClassResultsPanel({
   // Initial onboarding state before first query.
   if (!hasSearched) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <div className="w-14 h-14 bg-green-100 rounded-2xl flex items-center justify-center mb-4">
-          <div className="w-7 h-7 bg-green-600 rounded-md" />
-        </div>
-        <p className="text-gray-950 font-semibold text-lg mb-1">
-          Ready to build your schedule
-        </p>
-        <p className="text-gray-400 text-sm max-w-xs">
-          Add your courses and click "Find Sections" to see available sections
-          with professor ratings.
-        </p>
-      </div>
+      <EmptyState
+        icon={<CalendarSearch size={20} strokeWidth={2} />}
+        title="Ready to build your schedule"
+      >
+        Add your courses and choose “Find sections” to see every section with
+        professor ratings, or “Generate schedules” to get full timetables.
+      </EmptyState>
     );
   }
 
   if (results.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <p className="text-gray-950 font-semibold text-lg mb-1">
-          No sections found
-        </p>
-        <p className="text-gray-400 text-sm max-w-xs">
-          Try widening the time range, removing a day filter, or lowering the
-          minimum rating.
-        </p>
-      </div>
+      <EmptyState
+        icon={<SearchX size={20} strokeWidth={2} />}
+        title="No sections found"
+      >
+        Try widening the time range, removing a day filter, or lowering the
+        minimum rating.
+      </EmptyState>
     );
   }
 
-  // Group by "SUBJ CATALOG_NBR"
-  // This lets us render one course card with multiple section rows inside it.
+  // Group by "SUBJ CATALOG_NBR" so each course renders as one card.
   const grouped = results.reduce<Record<string, ScheduleRowProps[]>>(
     (acc, row) => {
       const key = `${row.subject} ${row.catalog_nbr}`;
@@ -116,22 +103,18 @@ export default function ClassResultsPanel({
   const courseKeys = Object.keys(grouped);
 
   return (
-    <div className="w-full max-w-3xl mx-auto">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       {/* Summary */}
-      <p className="text-gray-500 text-sm mb-6">
+      <p className="text-sm text-muted">
         Found{" "}
-        <span className="font-semibold text-gray-950">
+        <span className="font-semibold text-fg">
           {results.length} section{results.length !== 1 ? "s" : ""}
         </span>{" "}
         across{" "}
-        <span className="font-semibold text-gray-950">
+        <span className="font-semibold text-fg">
           {courseKeys.length} course{courseKeys.length !== 1 ? "s" : ""}
         </span>
-        {lockedClassNbrs.size > 0 && (
-          <span className="ml-2 text-green-600 text-xs font-medium">
-            · {lockedClassNbrs.size} locked
-          </span>
-        )}
+        {lockedClassNbrs.size > 0 && ` · ${lockedClassNbrs.size} locked`}
       </p>
 
       {courseKeys.map((courseKey) => {
@@ -139,29 +122,26 @@ export default function ClassResultsPanel({
         const courseName = sections[0].descr;
 
         return (
-          <div
+          <section
             key={courseKey}
-            className="bg-white border border-gray-200 rounded-2xl mb-5 overflow-hidden shadow-sm"
+            className="overflow-hidden rounded-xl border border-line bg-surface"
           >
             {/* Course header */}
-            <div className="px-4 md:px-6 py-4 border-b border-gray-100">
-              <div className="flex items-baseline gap-3">
-                <h3 className="text-base font-bold text-gray-950">
-                  {courseKey}
-                </h3>
+            <header className="flex flex-col gap-1 border-b border-line px-4 py-4 md:px-6">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <h3 className="text-base font-semibold text-fg">{courseKey}</h3>
                 {courseName && (
-                  <span className="text-gray-500 text-sm">{courseName}</span>
+                  <span className="text-sm text-muted">{courseName}</span>
                 )}
               </div>
-              <p className="text-gray-400 text-xs mt-0.5">
+              <p className="text-xs text-muted">
                 {sections.length} section{sections.length !== 1 ? "s" : ""}{" "}
                 available
               </p>
-            </div>
+            </header>
 
-            {/* Sections sorted best rating first, unrated last */}
-            {/* We convert null ratings to -1 so unrated sections sink to the bottom. */}
-            <div className="divide-y divide-gray-100">
+            {/* Best rating first; unrated (-1) sinks to the bottom. */}
+            <ul className="divide-y divide-line">
               {[...sections]
                 .sort((a, b) => {
                   const ra =
@@ -179,31 +159,29 @@ export default function ClassResultsPanel({
                       ? Number(section.overall_rating)
                       : null;
                   const seats = section.enrollment_available;
+                  const tone = seatTone(seats);
 
                   return (
-                    <div
+                    <li
                       key={`${section.class_nbr}-${section.days}-${section.start_time}-${section.class_section}`}
-                      className={`group px-4 md:px-6 py-4 transition-colors duration-100 ${
-                        isLocked ? "bg-green-50/50" : "hover:bg-gray-50"
+                      className={`group flex flex-col gap-2 px-4 py-4 transition-colors md:px-6 ${
+                        isLocked ? "bg-accent-tint" : "hover:bg-surface-2"
                       }`}
                     >
-                      {/* ── Row 1: Time · Days · [lock] · Seats ───────────── */}
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        {/* Left group: days + time + lock — wraps on narrow screens */}
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-                          <span className="font-semibold text-gray-950 text-sm">
+                      {/* Row 1: days · time · [lock] … seats */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm font-semibold text-fg">
                             {formatDays(section.days)}
                           </span>
                           {section.start_time && section.end_time && (
-                            <span className="text-gray-600 text-sm whitespace-nowrap">
-                              · {formatTime(section.start_time)}–
+                            <span className="whitespace-nowrap text-sm text-muted">
+                              {formatTime(section.start_time)}–
                               {formatTime(section.end_time)}
                             </span>
                           )}
 
-                          {/* Lock button — hidden until hover (or always visible if locked) */}
-                          {/* This calls parent handler so lock state is shared across
-                              both section and generated-schedule views. */}
+                          {/* Lock state is shared with the generated view. */}
                           <button
                             onClick={() => onLock(section)}
                             title={
@@ -212,44 +190,23 @@ export default function ClassResultsPanel({
                                 : "Lock and regenerate around this section"
                             }
                             aria-pressed={isLocked}
-                            className={`
-                              text-xs px-2 py-0.5 rounded-full border transition-all duration-150 cursor-pointer
-                              ${
-                                isLocked
-                                  ? "bg-green-100 border-green-300 text-green-700 font-medium"
-                                  : "bg-gray-100 border-gray-200 text-gray-500 hover:border-green-300 hover:text-green-700 md:opacity-0 md:group-hover:opacity-100"
-                              }
-                            `}
+                            className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-xs font-medium transition-opacity cursor-pointer ${
+                              isLocked
+                                ? "border-transparent bg-accent text-on-accent"
+                                : "border-line bg-surface text-muted hover:text-fg md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+                            }`}
                           >
-                            {isLocked ? "📌 Locked" : "📌 Pin"}
+                            <Pin size={12} strokeWidth={2} aria-hidden="true" />
+                            {isLocked ? "Locked" : "Lock"}
                           </button>
                         </div>
 
-                        {/* Seats — always pinned to the right, never wraps */}
-                        <div className="flex items-center gap-1.5 text-xs flex-shrink-0">
+                        <div className="flex flex-shrink-0 items-center gap-2 text-xs">
                           <span
-                            className={`w-1.5 h-1.5 rounded-full inline-block flex-shrink-0 ${
-                              seats === null
-                                ? "bg-gray-300"
-                                : seats > 10
-                                  ? "bg-green-500"
-                                  : seats > 0
-                                    ? "bg-yellow-500"
-                                    : "bg-red-500"
-                            }`}
+                            className={`size-2 rounded-full ${tone.dot}`}
                             aria-hidden="true"
                           />
-                          <span
-                            className={`font-medium ${
-                              seats === null
-                                ? "text-gray-400"
-                                : seats > 10
-                                  ? "text-green-700"
-                                  : seats > 0
-                                    ? "text-yellow-700"
-                                    : "text-red-600"
-                            }`}
-                          >
+                          <span className={`font-medium ${tone.text}`}>
                             {seats === null
                               ? "Seats unknown"
                               : seats > 0
@@ -259,67 +216,58 @@ export default function ClassResultsPanel({
                         </div>
                       </div>
 
-                      {/* ── Row 2: Type badge · Section · Instructor · Rating · Location ── */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {/* LEC / LAB / ACT */}
-                        <span
-                          className={`text-xs font-semibold px-2 py-0.5 rounded-md ${componentBadge(section.component)}`}
-                        >
+                      {/* Row 2: type · section · instructor · rating · location */}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                        <span className="rounded-sm bg-surface-2 px-2 py-1 font-semibold text-fg">
                           {section.component}
                         </span>
+                        <span>§{section.class_section}</span>
 
-                        {/* Section number */}
-                        <span className="text-gray-400 text-xs">
-                          §{section.class_section}
+                        <span className="inline-flex items-center gap-1 text-sm text-fg">
+                          <User size={14} strokeWidth={2} aria-hidden="true" className="text-muted" />
+                          {section.professor_key ? (
+                            <a
+                              href={`https://polyratings.dev/professor/${section.professor_key}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline decoration-line-strong underline-offset-2 hover:decoration-current"
+                            >
+                              {section.instructor_name ?? "Staff"}
+                            </a>
+                          ) : (
+                            (section.instructor_name ?? "Staff")
+                          )}
                         </span>
 
-                        {/* Instructor + rating + eval count */}
-                        {/* Rating is optional; we keep "no rating" explicit so users
-                            can distinguish unrated from low-rated instructors. */}
-                        {section.professor_key ? (
-                          <a
-                            href={`https://polyratings.dev/professor/${section.professor_key}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-gray-700 text-sm hover:text-green-700 hover:underline"
-                          >
-                            👤 {section.instructor_name ?? "Staff"}
-                          </a>
-                        ) : (
-                          <span className="text-gray-700 text-sm">
-                            👤 {section.instructor_name ?? "Staff"}
-                          </span>
-                        )}
+                        {/* Keep "no rating" explicit: unrated ≠ low-rated. */}
                         {rating !== null ? (
                           <span
-                            className={`text-xs font-bold ${ratingColor(rating)}`}
+                            className={`inline-flex items-center gap-1 font-semibold ${ratingColor(rating)}`}
                           >
-                            ★ {rating.toFixed(1)}
+                            <Star size={12} strokeWidth={2.5} aria-hidden="true" />
+                            {rating.toFixed(1)}
                             {section.num_evals ? (
-                              <span className="font-normal text-gray-400">
-                                {" "}
+                              <span className="font-normal text-muted">
                                 ({section.num_evals})
                               </span>
                             ) : null}
                           </span>
                         ) : (
-                          <span className="text-gray-300 text-xs">
-                            no rating
-                          </span>
+                          <span>No rating</span>
                         )}
 
-                        {/* Location */}
                         {section.location && (
-                          <span className="text-gray-400 text-xs">
-                            📍 {section.location}
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+                            {section.location}
                           </span>
                         )}
                       </div>
-                    </div>
+                    </li>
                   );
                 })}
-            </div>
-          </div>
+            </ul>
+          </section>
         );
       })}
     </div>

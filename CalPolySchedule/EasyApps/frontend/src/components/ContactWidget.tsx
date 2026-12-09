@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { Check, MessageSquare, X } from "lucide-react";
+import { Spinner } from "./ui.tsx";
 
 type FormState = { name: string; email: string; message: string };
 type Status = "idle" | "submitting" | "success" | "error";
@@ -44,146 +46,105 @@ export default function ContactWidget() {
       setForm(f => ({ ...f, [key]: e.target.value })),
   });
 
+  const inputCls =
+    "w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-fg outline-none placeholder:text-muted focus:border-accent";
+
   return (
     <>
-      <style>{`
-        /* Panel slide/fade/scale — mobile: full bottom-sheet, desktop: card */
-        .cw-panel {
-          transition: opacity 0.25s ease, transform 0.25s ease;
-        }
-        .cw-panel[data-open="false"] {
-          opacity: 0;
-          transform: translateY(100%);
-          pointer-events: none;
-        }
-        .cw-panel[data-open="true"] {
-          opacity: 1;
-          transform: translateY(0);
-          pointer-events: auto;
-        }
-        @media (min-width: 768px) {
-          .cw-panel[data-open="false"] {
-            transform: translateY(0.75rem) scale(0.96);
-          }
-        }
-
-        /* FAB pop-in on first mount */
-        @keyframes cw-pop {
-          from { transform: scale(0.6); opacity: 0; }
-          to   { transform: scale(1);   opacity: 1; }
-        }
-        .cw-fab { animation: cw-pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
-      `}</style>
-
-      {/* ── Backdrop (mobile only — desktop panel has its own shadow) ── */}
+      {/* ── Backdrop (mobile only) ── */}
       <div
-        className={`fixed inset-0 z-50 bg-black/40 md:hidden transition-opacity duration-250
-          ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
+        className={`fixed inset-0 z-50 bg-scrim transition-opacity duration-300 md:hidden ${
+          open ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
         onClick={() => setOpen(false)}
         aria-hidden="true"
       />
 
-      {/* ── Panel ── */}
+      {/* ── Panel: mobile bottom sheet, desktop card ── */}
       <div
-        className="cw-panel fixed bottom-0 left-0 right-0 z-50 bg-white shadow-2xl rounded-t-3xl
-                   md:bottom-24 md:right-6 md:left-auto md:w-80 md:rounded-2xl"
+        className="cw-panel elevated fixed right-0 bottom-0 left-0 z-50 rounded-t-xl border border-line bg-raised md:right-6 md:bottom-24 md:left-auto md:w-80 md:rounded-xl"
         data-open={String(open)}
         role="dialog"
         aria-modal="true"
         aria-label="Contact us"
       >
-        <div className="p-6">
-          {/* Drag handle — visible on mobile only */}
-          <div className="w-10 h-1 bg-gray-200 rounded-full mx-auto mb-5 md:hidden" />
+        <div className="flex flex-col gap-4 p-6">
+          {/* Drag handle — mobile only */}
+          <div className="mx-auto h-1 w-10 rounded-full bg-line-strong md:hidden" />
 
-          {/* Header */}
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-sm font-semibold text-gray-900 tracking-tight">Send a message</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-fg">Send a message</h2>
             <button
               onClick={() => setOpen(false)}
-              className="p-1 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
               aria-label="Close contact form"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              <X size={16} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
 
-          {/* Success state */}
           {status === "success" ? (
-            <div className="py-6 text-center">
-              <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-green-600">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+            <div className="flex flex-col items-center gap-1 py-6 text-center">
+              <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-success-tint text-success">
+                <Check size={20} strokeWidth={2} aria-hidden="true" />
               </div>
-              <p className="text-sm font-semibold text-gray-900">Message sent!</p>
-              <p className="text-xs text-gray-500 mt-1">We'll get back to you soon.</p>
+              <p className="text-sm font-semibold text-fg">Message sent</p>
+              <p className="text-xs text-muted">We'll get back to you soon.</p>
               <button
                 onClick={() => setStatus("idle")}
-                className="mt-4 text-xs text-green-600 hover:text-green-700 font-medium cursor-pointer focus:outline-none underline-offset-2 hover:underline"
+                className="mt-3 rounded-md border border-line px-3 py-1 text-xs font-medium text-fg hover:bg-surface-2 cursor-pointer"
               >
                 Send another
               </button>
             </div>
-
           ) : (
-            /* Form */
-            <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-              <div>
-                <label htmlFor="cw-name" className="block text-xs font-medium text-gray-600 mb-1">
-                  Name
-                </label>
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3" noValidate>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted">Name</span>
                 <input
-                  id="cw-name"
                   type="text"
                   required
                   autoComplete="name"
                   placeholder="Your name"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all placeholder:text-gray-400"
+                  className={inputCls}
                   {...field("name")}
                 />
-              </div>
-
-              <div>
-                <label htmlFor="cw-email" className="block text-xs font-medium text-gray-600 mb-1">
-                  Email
-                </label>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted">Email</span>
                 <input
-                  id="cw-email"
                   type="email"
                   required
                   autoComplete="email"
                   placeholder="you@email.com"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all placeholder:text-gray-400"
+                  className={inputCls}
                   {...field("email")}
                 />
-              </div>
-
-              <div>
-                <label htmlFor="cw-msg" className="block text-xs font-medium text-gray-600 mb-1">
-                  Message
-                </label>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted">Message</span>
                 <textarea
-                  id="cw-msg"
                   required
                   rows={4}
                   placeholder="How can we help?"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all resize-none placeholder:text-gray-400"
+                  className={`resize-none ${inputCls}`}
                   {...field("message")}
                 />
-              </div>
+              </label>
 
               {status === "error" && (
-                <p className="text-xs text-red-500">Something went wrong — please try again.</p>
+                <p role="alert" className="rounded-md bg-danger-tint px-3 py-2 text-xs text-danger">
+                  Something went wrong. Please try again.
+                </p>
               )}
 
+              {/* Primary action within this dialog. */}
               <button
                 type="submit"
                 disabled={status === "submitting"}
-                className="w-full py-2.5 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-accent py-2 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
               >
+                {status === "submitting" && <Spinner />}
                 {status === "submitting" ? "Sending…" : "Send message"}
               </button>
             </form>
@@ -191,25 +152,18 @@ export default function ContactWidget() {
         </div>
       </div>
 
-      {/* ── FAB trigger ── */}
+      {/* ── Trigger: neutral secondary so it doesn't compete with the page's
+          primary action. ── */}
       <button
-        className={`cw-fab fixed bottom-6 right-6 z-50 w-14 h-14 bg-green-600 hover:bg-green-700
-          text-white rounded-full shadow-lg hover:shadow-xl flex items-center justify-center
-          transition-all duration-200 cursor-pointer
-          focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2
-          ${open ? "rotate-90 scale-95" : "rotate-0 scale-100"}`}
-        onClick={() => setOpen(o => !o)}
+        className="elevated fixed right-6 bottom-6 z-50 flex size-12 items-center justify-center rounded-full border border-line bg-raised text-fg transition-colors hover:bg-surface-2 cursor-pointer"
+        onClick={() => setOpen((o) => !o)}
         aria-label={open ? "Close contact form" : "Contact us"}
         aria-expanded={open}
       >
         {open ? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <X size={20} strokeWidth={2} aria-hidden="true" />
         ) : (
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
+          <MessageSquare size={20} strokeWidth={2} aria-hidden="true" />
         )}
       </button>
     </>

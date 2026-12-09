@@ -12,6 +12,18 @@ import ClassResultsPanel from "./ClassResultsPanel.tsx";
 import GeneratedSchedulesPanel from "./GeneratedSchedulesPanel.tsx";
 import WeekBlockGrid from "./WeekBlockGrid.tsx";
 import LoadingStatus from "./LoadingStatus.tsx";
+import { FieldLabel, ErrorState, Spinner } from "./ui.tsx";
+import {
+  CalendarDays,
+  ChevronDown,
+  Menu,
+  Pin,
+  Plus,
+  RotateCcw,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 
 // ── Constants / helpers ───────────────────────────────────────────────────────
 // Maps UI day labels to backend single-letter day codes.
@@ -93,6 +105,7 @@ export default function Dashboard() {
   const [sections, setSections] = useState<ScheduleRowProps[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
 
   // Combination results from /api/generate.
   const [generatedSchedules, setGeneratedSchedules] = useState<
@@ -100,6 +113,7 @@ export default function Dashboard() {
   >([]);
   const [hasGenerated, setHasGenerated] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState(false);
   const [progressCount, setProgressCount] = useState(0);
 
   // Controls whether right panel shows section rows or generated combos.
@@ -111,20 +125,11 @@ export default function Dashboard() {
     if (window.innerWidth < 768) setSidebarOpen(true);
   }, []);
 
-  // Prevent background scroll while the mobile drawer is open.
-  // Setting overflow:hidden on <html> is sufficient — the body's min-h-screen is
-  // exactly the viewport, so the only real scroll is inside <main> (handled below).
-  useEffect(() => {
-    if (window.innerWidth >= 768) return;
-    document.documentElement.style.overflow = sidebarOpen ? "hidden" : "";
-    return () => {
-      document.documentElement.style.overflow = "";
-    };
-  }, [sidebarOpen]);
-
-  // Load terms on mount
+  // Load terms on mount (and on retry).
   // If backend returns terms sorted newest-first, first item becomes default.
-  useEffect(() => {
+  const [termsError, setTermsError] = useState(false);
+  const loadTerms = useCallback(() => {
+    setTermsError(false);
     fetchJson<ApiTermRowProps[]>("/api/terms")
       .then((rows) => {
         const mapped = rows.map((r) => ({
@@ -134,8 +139,12 @@ export default function Dashboard() {
         setTerms(mapped);
         setSelectedTerm(mapped[0] ?? null);
       })
-      .catch((e) => console.error("Failed to load terms:", e));
+      .catch((e) => {
+        console.error("Failed to load terms:", e);
+        setTermsError(true);
+      });
   }, []);
+  useEffect(loadTerms, [loadTerms]);
 
   // ── Progress simulation while generating ─────────────────────────────────
   const progressRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -201,6 +210,7 @@ export default function Dashboard() {
     if (!selectedTerm || courses.length === 0) return;
     setSidebarOpen(false); // auto-close drawer on mobile
     setIsSearching(true);
+    setSearchError(false);
     setViewMode("sections");
     try {
       const rows = await fetchJson<ScheduleRowProps[]>(
@@ -210,6 +220,7 @@ export default function Dashboard() {
       setHasSearched(true);
     } catch (e) {
       console.error("Find sections failed:", e);
+      setSearchError(true);
     } finally {
       setIsSearching(false);
     }
@@ -221,6 +232,7 @@ export default function Dashboard() {
     if (!selectedTerm || courses.length === 0) return;
     setSidebarOpen(false); // auto-close drawer on mobile
     setIsGenerating(true);
+    setGenerateError(false);
     setViewMode("schedules");
     try {
       const scheds = await fetchJson<GeneratedSchedule[]>(
@@ -230,6 +242,7 @@ export default function Dashboard() {
       setHasGenerated(true);
     } catch (e) {
       console.error("Generate failed:", e);
+      setGenerateError(true);
     } finally {
       setIsGenerating(false);
     }
@@ -313,7 +326,7 @@ export default function Dashboard() {
   // Chips mirror only non-default filters; each chip owns its clear action.
   const activeChips: Chip[] = [
     minRating !== DEFAULTS.minRating && {
-      label: `★ min ${minRating.toFixed(1)}`,
+      label: `Min rating ${minRating.toFixed(1)}`,
       onRemove: () => setMinRating(DEFAULTS.minRating),
     },
     openOnly && {
@@ -354,179 +367,159 @@ export default function Dashboard() {
   // Slider fill percentages power CSS linear-gradient tracks.
   const sliderPct = (minRating / 4) * 100;
   const gapSliderPct = (gapPreference / 60) * 100;
+  const pctStyle = (pct: number) =>
+    ({ "--pct": `${pct}%` }) as React.CSSProperties;
   // Default generated-schedule sort follows "days mode" preference.
   const defaultSort =
     daysMode === "minimize" ? ("fewest-days" as const) : ("rating" as const);
 
+  // Shared class strings so controls that look alike behave alike.
+  const inputCls =
+    "w-full rounded-sm border border-line bg-surface px-3 py-2 text-base text-fg outline-none placeholder:text-muted focus:border-accent";
+  const toggleCls = (on: boolean) =>
+    `rounded-sm px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
+      on
+        ? "bg-accent-tint text-accent-ink"
+        : "text-fg hover:bg-surface"
+    }`;
+  const removeBtnCls =
+    "rounded-sm p-1 text-muted hover:bg-surface hover:text-danger cursor-pointer";
+
+  // App shell is locked to the viewport: the document never scrolls.
+  // The sidebar is a fixed-height column; only <main> scrolls results.
   return (
-    <div className="min-h-screen bg-white flex flex-col">
+    <div className="flex h-dvh flex-col overflow-hidden bg-bg">
       {/* ── Mobile header ────────────────────────────────────────────── */}
-      <header className="md:hidden flex items-center gap-3 px-4 h-14 bg-white border-b border-gray-200 sticky top-0 z-30 flex-shrink-0">
+      <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center gap-3 border-b border-line bg-surface px-4 md:hidden">
         <button
           onClick={() => setSidebarOpen((prev) => !prev)}
-          className="p-1.5 rounded-lg text-gray-600 hover:bg-gray-100 cursor-pointer"
+          className="rounded-md p-2 text-fg hover:bg-surface-2 cursor-pointer"
           aria-label={sidebarOpen ? "Close menu" : "Open menu"}
         >
           {sidebarOpen ? (
-            /* X icon — tap again to close */
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            <X size={20} strokeWidth={2} aria-hidden="true" />
           ) : (
-            /* Hamburger icon */
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-            </svg>
+            <Menu size={20} strokeWidth={2} aria-hidden="true" />
           )}
         </button>
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 bg-green-600 rounded-md" />
-          <span className="text-sm font-bold text-gray-950 tracking-tight">
-            Mustang Scheduler
-          </span>
-        </div>
+        <Wordmark />
       </header>
 
-      <div className="flex flex-1 overflow-x-hidden">
-        {/* ── Sidebar backdrop ─────────────────────────────────────────── */}
-        {/* Mobile-only click target to dismiss the drawer. */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* ── Sidebar backdrop (mobile only) ───────────────────────────── */}
         {sidebarOpen && (
           <div
-            className="fixed inset-x-0 top-14 bottom-0 z-30 bg-black/30 md:hidden"
+            className="fixed inset-x-0 top-14 bottom-0 z-30 bg-scrim md:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
 
         {/* ── Sidebar ──────────────────────────────────────────────────── */}
-        {/* top-14 on mobile = start below the 56px header so the drawer is never cut off.
-          md:top-0 + md:h-screen restores full-height sticky sidebar on desktop. */}
+        {/* Mobile: drawer below the 56px header. Desktop: full-height column.
+            Groups scroll internally; the action footer never moves. */}
         <aside
-          className={`fixed md:sticky top-14 md:top-0 bottom-0 md:h-screen left-0 z-40 w-80 flex-shrink-0 border-r border-gray-200 overflow-y-auto bg-white transform transition-transform duration-300 ease-in-out md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
+          className={`fixed md:static top-14 bottom-0 md:h-full left-0 z-40 flex w-80 flex-shrink-0 flex-col border-r border-line bg-surface transform transition-transform duration-300 ease-in-out md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
-          <div className="p-6">
-            {/* Wordmark */}
-            <div className="hidden md:flex items-center justify-between mb-8">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 bg-green-600 rounded-md" />
-                <span className="text-base font-bold text-gray-950 tracking-tight">
-                  Mustang Scheduler
-                </span>
-              </div>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="md:hidden p-1 text-gray-400 hover:text-gray-700 text-lg leading-none cursor-pointer"
-                aria-label="Close menu"
-              >
-                ✕
-              </button>
+          <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <div className="hidden px-2 pt-2 pb-2 md:block">
+              <Wordmark />
             </div>
 
-            {/* ── Term ──────────────────────────────────────────────── */}
-            <section className="mb-5">
-              <label className="sidebar-label">Term</label>
-              <div className="flex flex-col gap-1">
-                {terms.map((term) => (
-                  <button
-                    key={term.code}
-                    onClick={() => setSelectedTerm(term)}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                      selectedTerm?.code === term.code
-                        ? "bg-green-600 text-white"
-                        : "text-gray-700 hover:bg-gray-100"
-                    }`}
-                  >
-                    {term.display}
-                  </button>
-                ))}
-                {terms.length === 0 && <LoadingStatus />}
-              </div>
-            </section>
-
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Courses ───────────────────────────────────────────── */}
-            <section className="mb-5">
-              <label className="sidebar-label">Courses</label>
-              <div className="flex gap-2 mb-2">
-                <input
-                  type="text"
-                  value={currentCourse}
-                  onChange={(e) => setCurrentCourse(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleCourseAdd()}
-                  onPaste={handleCoursePaste}
-                  placeholder='e.g. "CSC 101" or paste a list'
-                  className="flex-1 px-3 py-2 text-base bg-gray-50 border border-gray-200 rounded-lg text-gray-950 outline-none
-                  placeholder:text-gray-400 focus:border-green-600 focus:ring-2 focus:ring-green-600/10 focus:bg-white"
-                />
-                <button
-                  onClick={handleCourseAdd}
-                  className="px-3 py-2 bg-gray-950 hover:bg-green-600 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
-                >
-                  Add
-                </button>
-              </div>
-              <p className="text-[10px] text-gray-400 mb-2">
-                Tip: paste "CSC 101, MATH 142, CPE 202" to add multiple at once
-              </p>
-              <div className="flex flex-col gap-1">
-                {courses.map((course) => (
-                  <div
-                    key={course.id}
-                    className="flex items-center justify-between px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg"
-                  >
-                    <span className="text-sm font-medium text-gray-800">
-                      {course.number}
-                    </span>
+            {/* ── Group 1: What ─────────────────────────────────────── */}
+            <SidebarGroup title="What">
+              <div className="flex flex-col gap-2">
+                <FieldLabel>Term</FieldLabel>
+                <div className="flex flex-col gap-1">
+                  {terms.map((term) => (
                     <button
-                      onClick={() => removeCourse(course.id)}
-                      className="text-gray-400 hover:text-red-500 text-xs cursor-pointer"
+                      key={term.code}
+                      onClick={() => setSelectedTerm(term)}
+                      aria-pressed={selectedTerm?.code === term.code}
+                      className={`w-full text-left ${toggleCls(selectedTerm?.code === term.code)}`}
                     >
-                      ✕
+                      {term.display}
                     </button>
-                  </div>
-                ))}
-                {courses.length === 0 && (
-                  <p className="text-gray-400 text-xs mt-1">
-                    No courses added yet
-                  </p>
+                  ))}
+                  {terms.length === 0 && !termsError && <LoadingStatus />}
+                  {termsError && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-sm bg-danger-tint px-3 py-2"
+                    >
+                      <span className="text-xs text-danger">
+                        Couldn't load terms
+                      </span>
+                      <button
+                        onClick={loadTerms}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-fg hover:underline cursor-pointer"
+                      >
+                        <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <FieldLabel htmlFor="course-input">Courses</FieldLabel>
+                <div className="flex gap-2">
+                  <input
+                    id="course-input"
+                    type="text"
+                    value={currentCourse}
+                    onChange={(e) => setCurrentCourse(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleCourseAdd()}
+                    onPaste={handleCoursePaste}
+                    placeholder="e.g. CSC 1001"
+                    className={`flex-1 ${inputCls}`}
+                  />
+                  <button
+                    onClick={handleCourseAdd}
+                    aria-label="Add course"
+                    className="rounded-sm border border-line bg-surface px-3 text-fg hover:bg-surface-2 cursor-pointer"
+                  >
+                    <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="text-xs text-muted">
+                  Paste "CSC 1001, MATH 1261" to add several at once.
+                </p>
+                {courses.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {courses.map((course) => (
+                      <li
+                        key={course.id}
+                        className="flex items-center justify-between rounded-sm bg-surface py-1 pr-1 pl-3"
+                      >
+                        <span className="text-sm font-medium text-fg">
+                          {course.number}
+                        </span>
+                        <button
+                          onClick={() => removeCourse(course.id)}
+                          aria-label={`Remove ${course.number}`}
+                          className={removeBtnCls}
+                        >
+                          <X size={14} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
-            </section>
 
-            {/* ── Locked sections ───────────────────────────────────── */}
-            {lockedSections.length > 0 && (
-              <>
-                <hr className="border-gray-100 my-4" />
-                <section className="mb-5">
-                  <label className="sidebar-label">Locked Sections</label>
-                  <div className="flex flex-col gap-1">
+              {lockedSections.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>Locked sections</FieldLabel>
+                  <ul className="flex flex-col gap-1">
                     {lockedSections.map((s) => (
-                      <div
+                      <li
                         key={s.class_nbr}
-                        className="flex items-center justify-between px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg"
+                        className="flex items-center justify-between rounded-sm bg-accent-tint py-1 pr-1 pl-3"
                       >
-                        <span className="text-xs font-medium text-green-800">
-                          📌 {s.label}
+                        <span className="flex items-center gap-2 text-xs font-medium text-accent-ink">
+                          <Pin size={12} strokeWidth={2} aria-hidden="true" />
+                          {s.label}
                         </span>
                         <button
                           onClick={() =>
@@ -534,349 +527,360 @@ export default function Dashboard() {
                               prev.filter((l) => l.class_nbr !== s.class_nbr),
                             )
                           }
-                          className="text-green-500 hover:text-red-500 text-xs ml-2 cursor-pointer"
+                          aria-label={`Unlock ${s.label}`}
+                          className={removeBtnCls}
                         >
-                          ✕
+                          <X size={14} strokeWidth={2} aria-hidden="true" />
                         </button>
-                      </div>
+                      </li>
                     ))}
-                  </div>
-                </section>
-              </>
-            )}
+                  </ul>
+                </div>
+              )}
+            </SidebarGroup>
 
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Min Rating ────────────────────────────────────────── */}
-            <section className="mb-5">
-              <div className="flex justify-between items-center mb-2">
-                <label className="sidebar-label mb-0">Min Rating</label>
-                <span className="text-sm font-bold text-gray-950">
-                  {minRating.toFixed(1)}
-                  <span className="text-gray-400 font-normal"> / 4.0</span>
-                </span>
+            {/* ── Group 2: Filters ──────────────────────────────────── */}
+            <SidebarGroup title="Filters">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-baseline justify-between">
+                  <FieldLabel htmlFor="min-rating">Min rating</FieldLabel>
+                  <span className="text-sm font-semibold text-fg">
+                    {minRating.toFixed(1)}
+                    <span className="font-normal text-muted"> / 4.0</span>
+                  </span>
+                </div>
+                <input
+                  id="min-rating"
+                  type="range"
+                  min="0"
+                  max="4"
+                  step="0.1"
+                  value={minRating}
+                  onChange={(e) => setMinRating(Number(e.target.value))}
+                  className="slider w-full"
+                  style={pctStyle(sliderPct)}
+                />
+                <div className="flex justify-between text-xs text-muted">
+                  <span>Any</span>
+                  <span>Excellent</span>
+                </div>
               </div>
-              <input
-                type="range"
-                min="0"
-                max="4"
-                step="0.1"
-                value={minRating}
-                onChange={(e) => setMinRating(Number(e.target.value))}
-                className="w-full h-1.5 appearance-none rounded-full outline-none cursor-pointer slider"
-                style={{
-                  background: `linear-gradient(to right, #16a34a ${sliderPct}%, #e5e7eb ${sliderPct}%)`,
-                }}
-              />
-              <div className="flex justify-between mt-1 text-[10px] text-gray-400">
-                <span>Any</span>
-                <span>Excellent</span>
-              </div>
-            </section>
 
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Open sections only ────────────────────────────────── */}
-            <section className="mb-5">
               <button
+                role="switch"
+                aria-checked={openOnly}
                 onClick={() => setOpenOnly((v) => !v)}
-                className="flex items-center justify-between w-full cursor-pointer"
+                className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
               >
-                <label className="sidebar-label mb-0 cursor-pointer">
-                  Open Sections Only
-                </label>
-                <div
-                  className={`relative w-9 h-5 rounded-full transition-colors duration-200 flex-shrink-0 ${openOnly ? "bg-green-600" : "bg-gray-200"}`}
+                <span className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-muted">
+                    Open sections only
+                  </span>
+                  <span className="text-xs text-muted">
+                    Hide sections with no seats
+                  </span>
+                </span>
+                <span
+                  className={`relative h-6 w-10 flex-shrink-0 rounded-full transition-colors duration-200 ${openOnly ? "bg-accent" : "bg-line-strong"}`}
                 >
-                  <div
-                    className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 ${openOnly ? "translate-x-4" : "translate-x-0.5"}`}
+                  <span
+                    className={`absolute top-1 size-4 rounded-full bg-surface transition-transform duration-200 ${openOnly ? "translate-x-5" : "translate-x-1"}`}
                   />
-                </div>
-              </button>
-              <p className="text-[10px] text-gray-400 mt-1">
-                Hide sections with no available seats
-              </p>
-            </section>
-
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Time Range ────────────────────────────────────────── */}
-            <section className="mb-5">
-              <label className="sidebar-label">Time Range</label>
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <span className="text-[10px] text-gray-400 mb-1 block">
-                    Start
-                  </span>
-                  <input
-                    type="time"
-                    value={timeStart}
-                    onChange={(e) => setTimeStart(e.target.value)}
-                    className="w-full px-2 py-1.5 text-base bg-gray-50 border border-gray-200 rounded-lg text-gray-950 outline-none focus:border-green-600"
-                  />
-                </div>
-                <div className="flex-1">
-                  <span className="text-[10px] text-gray-400 mb-1 block">
-                    End
-                  </span>
-                  <input
-                    type="time"
-                    value={timeEnd}
-                    onChange={(e) => setTimeEnd(e.target.value)}
-                    className="w-full px-2 py-1.5 text-base bg-gray-50 border border-gray-200 rounded-lg text-gray-950 outline-none focus:border-green-600"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Days preference ───────────────────────────────────── */}
-            <section className="mb-5">
-              <label className="sidebar-label">Preferred Days</label>
-              <div className="flex flex-wrap gap-1.5 mb-3">
-                {DAYS_OF_WEEK.map((day) => (
-                  <button
-                    key={day}
-                    onClick={() => toggleDay(day)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                      preferredDays.includes(day)
-                        ? "bg-green-600 text-white"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                    }`}
-                  >
-                    {day.slice(0, 3)}
-                  </button>
-                ))}
-              </div>
-
-              {/* Days on campus mode */}
-              {/* This currently changes default sort behavior client-side. */}
-              <label className="sidebar-label">Days on Campus</label>
-              <div className="flex rounded-lg overflow-hidden border border-gray-200">
-                {(["balanced", "minimize"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    onClick={() => setDaysMode(mode)}
-                    className={`flex-1 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      daysMode === mode
-                        ? "bg-gray-950 text-white"
-                        : "bg-white text-gray-600 hover:bg-gray-50"
-                    }`}
-                  >
-                    {mode === "balanced" ? "Balanced" : "Minimize"}
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Gap preference ────────────────────────────────────── */}
-            <section className="mb-5">
-              <div className="flex justify-between items-center mb-2">
-                <label className="sidebar-label mb-0">Gap Preference</label>
-                <span className="text-xs text-gray-500">
-                  {gapPreference === 0 ? "Compact" : `~${gapPreference}min`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="60"
-                step="15"
-                value={gapPreference}
-                onChange={(e) => setGapPreference(Number(e.target.value))}
-                className="w-full h-1.5 appearance-none rounded-full outline-none cursor-pointer slider"
-                style={{
-                  background: `linear-gradient(to right, #16a34a ${gapSliderPct}%, #e5e7eb ${gapSliderPct}%)`,
-                }}
-              />
-              <div className="flex justify-between mt-1 text-[10px] text-gray-400">
-                <span>Compact</span>
-                <span>Spread out</span>
-              </div>
-            </section>
-
-            <hr className="border-gray-100 my-4" />
-
-            {/* ── Blocked times ─────────────────────────────────────── */}
-            <section className="mb-5">
-              <button
-                onClick={() => setShowBlockGrid((v) => !v)}
-                className="sidebar-label flex items-center justify-between w-full cursor-pointer hover:text-gray-700"
-              >
-                <span>
-                  Blocked Times{" "}
-                  {blockedSlots.length > 0 ? `(${blockedSlots.length})` : ""}
-                </span>
-                <span className="text-gray-300 text-xs">
-                  {showBlockGrid ? "▲" : "▼"}
                 </span>
               </button>
-              {showBlockGrid && (
-                <div className="mt-2">
+
+              <div className="flex flex-col gap-2">
+                <FieldLabel>Time range</FieldLabel>
+                <div className="flex flex-col gap-2">
+                  {(
+                    [
+                      ["Start", timeStart, setTimeStart],
+                      ["End", timeEnd, setTimeEnd],
+                    ] as const
+                  ).map(([label, value, setValue]) => (
+                    <label key={label} className="flex items-center gap-3">
+                      <span className="w-8 text-xs text-muted">{label}</span>
+                      <input
+                        type="time"
+                        value={value}
+                        onChange={(e) => setValue(e.target.value)}
+                        className={`min-w-0 flex-1 ${inputCls}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  onClick={() => setShowBlockGrid((v) => !v)}
+                  aria-expanded={showBlockGrid}
+                  className="flex w-full items-center justify-between text-xs font-medium text-muted hover:text-fg cursor-pointer"
+                >
+                  <span>
+                    Blocked times
+                    {blockedSlots.length > 0 ? ` (${blockedSlots.length})` : ""}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className={`transition-transform ${showBlockGrid ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {showBlockGrid && (
                   <WeekBlockGrid
                     value={blockedSlots}
                     onChange={setBlockedSlots}
                   />
+                )}
+              </div>
+            </SidebarGroup>
+
+            {/* ── Group 3: Preferences ──────────────────────────────── */}
+            <SidebarGroup title="Preferences">
+              <div className="flex flex-col gap-2">
+                <FieldLabel>Preferred days</FieldLabel>
+                <div className="flex flex-wrap gap-1">
+                  {DAYS_OF_WEEK.map((day) => (
+                    <button
+                      key={day}
+                      onClick={() => toggleDay(day)}
+                      aria-pressed={preferredDays.includes(day)}
+                      className={`border border-line ${toggleCls(preferredDays.includes(day))}`}
+                    >
+                      {day.slice(0, 3)}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </section>
+              </div>
 
-            <hr className="border-gray-100 my-4" />
+              {/* Changes default sort of generated schedules client-side. */}
+              <div className="flex flex-col gap-2">
+                <FieldLabel>Days on campus</FieldLabel>
+                <div
+                  className="flex overflow-hidden rounded-sm border border-line"
+                  role="radiogroup"
+                  aria-label="Days on campus"
+                >
+                  {(["balanced", "minimize"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      role="radio"
+                      aria-checked={daysMode === mode}
+                      onClick={() => setDaysMode(mode)}
+                      className={`flex-1 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                        daysMode === mode
+                          ? "bg-accent-tint text-accent-ink"
+                          : "bg-surface text-fg hover:bg-surface-2"
+                      }`}
+                    >
+                      {mode === "balanced" ? "Balanced" : "Minimize"}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            {/* ── Action buttons ────────────────────────────────────── */}
-            {/* "Find Sections" and "Generate Schedules" share filters but hit
+              <div className="flex flex-col gap-2">
+                <div className="flex items-baseline justify-between">
+                  <FieldLabel htmlFor="gap-pref">Gap between classes</FieldLabel>
+                  <span className="text-xs text-muted">
+                    {gapPreference === 0 ? "Compact" : `~${gapPreference} min`}
+                  </span>
+                </div>
+                <input
+                  id="gap-pref"
+                  type="range"
+                  min="0"
+                  max="60"
+                  step="15"
+                  value={gapPreference}
+                  onChange={(e) => setGapPreference(Number(e.target.value))}
+                  className="slider w-full"
+                  style={pctStyle(gapSliderPct)}
+                />
+                <div className="flex justify-between text-xs text-muted">
+                  <span>Compact</span>
+                  <span>Spread out</span>
+                </div>
+              </div>
+            </SidebarGroup>
+          </div>
+
+          {/* ── Action footer ───────────────────────────────────────── */}
+          {/* "Find Sections" and "Generate Schedules" share filters but hit
               different backend endpoints for different result types. */}
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={handleFindSections}
-                disabled={!canSearch || isSearching}
-                className={`w-full py-2.5 text-sm font-semibold rounded-xl transition-all cursor-pointer
-                bg-gray-100 hover:bg-gray-200 text-gray-800
-                disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-gray-100
-                ${viewMode === "sections" && hasSearched ? "ring-2 ring-green-600 ring-offset-1" : ""}
-              `}
-              >
-                {isSearching ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-gray-400/30 border-t-gray-500 rounded-full animate-spin" />
-                    Searching…
-                  </span>
-                ) : (
-                  "Find Sections"
-                )}
-              </button>
-
-              <button
-                onClick={handleGenerateSchedules}
-                disabled={!canSearch || isGenerating}
-                className={`w-full py-2.5 bg-gray-950 hover:bg-green-600 text-white text-sm font-semibold rounded-xl
-                transition-all cursor-pointer hover:scale-[1.01] active:scale-[0.99]
-                disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:bg-gray-950
-                ${viewMode === "schedules" && hasGenerated ? "ring-2 ring-green-600 ring-offset-1" : ""}
-              `}
-              >
-                {isGenerating ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Building…
-                  </span>
-                ) : (
-                  "Generate Schedules ✦"
-                )}
-              </button>
-
-              {!canSearch && (
-                <p className="text-gray-400 text-[10px] text-center mt-1">
-                  Select a term and add a course first
-                </p>
+          <div className="flex flex-shrink-0 flex-col gap-2 border-t border-line bg-surface p-4">
+            <button
+              onClick={handleGenerateSchedules}
+              disabled={!canSearch || isGenerating}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-accent py-3 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
+            >
+              {isGenerating ? (
+                <>
+                  <Spinner />
+                  Building…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                  Generate schedules
+                </>
               )}
-
-              {/* Reset */}
+            </button>
+            <button
+              onClick={handleFindSections}
+              disabled={!canSearch || isSearching}
+              className="flex w-full items-center justify-center gap-2 rounded-md border border-line bg-surface py-2 text-sm font-medium text-fg transition-colors hover:bg-surface-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface"
+            >
+              {isSearching ? (
+                <>
+                  <Spinner />
+                  Searching…
+                </>
+              ) : (
+                <>
+                  <Search size={16} strokeWidth={2} aria-hidden="true" />
+                  Find sections
+                </>
+              )}
+            </button>
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-muted">
+                {!canSearch ? "Pick a term and add a course" : ""}
+              </p>
               <button
                 onClick={resetFilters}
-                className="text-[10px] text-gray-400 hover:text-gray-600 underline underline-offset-2 text-center mt-1 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
               >
-                ↺ Reset filters
+                <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+                Reset filters
               </button>
             </div>
           </div>
-
-          {/* Slider thumb styles */}
-          <style>{`
-          .sidebar-label {
-            display: block;
-            font-size: 0.65rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #6b7280;
-            margin-bottom: 0.5rem;
-          }
-          .slider::-webkit-slider-thumb {
-            appearance: none;
-            width: 14px; height: 14px; border-radius: 50%;
-            background: #16a34a; cursor: pointer;
-            border: 2px solid white;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-          }
-          .slider::-moz-range-thumb {
-            width: 14px; height: 14px; border-radius: 50%;
-            background: #16a34a; cursor: pointer;
-            border: 2px solid white;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-          }
-        `}</style>
         </aside>
 
         {/* ── Main area ────────────────────────────────────────────────── */}
-        {/* pointer-events-none + overflow-hidden when drawer is open: prevents scroll and interaction
-          behind the backdrop without any body-level hacks. */}
+        {/* pointer-events-none + overflow-hidden when drawer is open: prevents
+            scroll and interaction behind the backdrop. */}
         <main
-          className={`flex-1 p-4 md:p-8 bg-gray-50 overflow-x-hidden ${sidebarOpen ? "overflow-hidden pointer-events-none" : "overflow-y-auto"}`}
+          className={`h-full min-h-0 flex-1 overflow-x-hidden bg-bg p-4 md:p-8 ${sidebarOpen ? "overflow-hidden pointer-events-none" : "overflow-y-auto"}`}
         >
-          {/* Active filter chips */}
-          {/* Quick visibility into active constraints + one-click removal. */}
+          {/* Active filter chips — quick visibility + one-click removal. */}
           {activeChips.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-6">
+            <div className="mx-auto mb-6 flex w-full max-w-3xl flex-wrap gap-2">
               {activeChips.map((chip, i) => (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium
-                  bg-gray-100 text-gray-700 border border-gray-200"
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface pr-1 pl-3 text-xs font-medium text-fg"
                 >
                   {chip.label}
                   <button
                     onClick={chip.onRemove}
-                    className="text-gray-400 hover:text-gray-700 leading-none cursor-pointer"
+                    className="rounded-full p-1 text-muted hover:bg-surface-2 hover:text-fg cursor-pointer"
                     aria-label={`Remove filter: ${chip.label}`}
                   >
-                    ✕
+                    <X size={12} strokeWidth={2} aria-hidden="true" />
                   </button>
                 </span>
               ))}
             </div>
           )}
 
-          {/* Progress overlay for schedule generation */}
+          {/* Progress state for schedule generation */}
           {isGenerating && viewMode === "schedules" && (
-            <div className="flex flex-col items-center justify-center min-h-[60vh]">
-              <div className="w-8 h-8 border-2 border-gray-200 border-t-green-600 rounded-full animate-spin mb-5" />
-              <p className="text-gray-950 font-semibold text-base mb-1">
+            <div
+              className="flex flex-col items-center justify-center gap-2 py-16 text-center"
+              aria-live="polite"
+            >
+              <Spinner className="mb-4 size-8 text-accent" />
+              <p className="text-base font-semibold text-fg">
                 Building schedules…
               </p>
-              <p className="text-gray-400 text-sm">
+              <p className="text-sm text-muted">
                 Checking ~{progressCount.toLocaleString()} combinations
               </p>
             </div>
           )}
 
           {/* Section results */}
-          {/* Renders only when not generating and in section view. */}
-          {!isGenerating && viewMode === "sections" && (
-            <ClassResultsPanel
-              results={sections}
-              hasSearched={hasSearched}
-              lockedClassNbrs={lockedClassNbrs}
-              onLock={handleLock}
-            />
-          )}
+          {viewMode === "sections" &&
+            (isSearching ? (
+              <div
+                className="flex flex-col items-center justify-center gap-2 py-16 text-center"
+                aria-live="polite"
+              >
+                <Spinner className="mb-4 size-8 text-accent" />
+                <p className="text-base font-semibold text-fg">
+                  Finding sections…
+                </p>
+              </div>
+            ) : searchError ? (
+              <ErrorState
+                title="Couldn't load sections"
+                onRetry={handleFindSections}
+              >
+                The server may be waking up. Give it a moment and try again.
+              </ErrorState>
+            ) : (
+              <ClassResultsPanel
+                results={sections}
+                hasSearched={hasSearched}
+                lockedClassNbrs={lockedClassNbrs}
+                onLock={handleLock}
+              />
+            ))}
 
           {/* Generated schedule results */}
-          {/* Renders only when not generating and in generated view. */}
-          {!isGenerating && viewMode === "schedules" && (
-            <GeneratedSchedulesPanel
-              schedules={generatedSchedules}
-              hasGenerated={hasGenerated}
-              defaultSort={defaultSort}
-              onLock={handleLock}
-              lockedClassNbrs={lockedClassNbrs}
-            />
-          )}
+          {!isGenerating &&
+            viewMode === "schedules" &&
+            (generateError ? (
+              <ErrorState
+                title="Couldn't generate schedules"
+                onRetry={handleGenerateSchedules}
+              >
+                The server may be waking up. Give it a moment and try again.
+              </ErrorState>
+            ) : (
+              <GeneratedSchedulesPanel
+                schedules={generatedSchedules}
+                hasGenerated={hasGenerated}
+                defaultSort={defaultSort}
+                onLock={handleLock}
+                lockedClassNbrs={lockedClassNbrs}
+              />
+            ))}
         </main>
       </div>
     </div>
+  );
+}
+
+// ── Local layout pieces ───────────────────────────────────────────────────────
+function Wordmark() {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex size-7 items-center justify-center rounded-md bg-accent text-on-accent">
+        <CalendarDays size={16} strokeWidth={2.25} aria-hidden="true" />
+      </span>
+      <span className="text-base font-semibold text-fg">Mustang Scheduler</span>
+    </div>
+  );
+}
+
+// Common region: a shared background groups related controls.
+// rounded-xl (16) − p-3 (12) → inner controls use rounded-sm (4).
+function SidebarGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-4 rounded-xl bg-surface-2 p-3">
+      <h2 className="text-sm font-semibold text-fg">{title}</h2>
+      {children}
+    </section>
   );
 }

@@ -159,66 +159,66 @@ export default function WeekBlockGrid({ value, onChange }: WeekBlockGridProps) {
   const hasBlocked = cells.size > 0;
 
   return (
-    <div className="select-none">
-      {/* Day header row */}
-      <div className="flex mb-0.5" style={{ paddingLeft: 22 }}>
-        {DAY_SHORT.map((d) => (
-          <div key={d} className="flex-1 text-center text-[9px] text-gray-400 font-medium">
-            {d}
-          </div>
-        ))}
-      </div>
-
-      {/* Grid: time label + 5 day columns — touch-action:none prevents page scroll during drag */}
-      <div
-        className="flex gap-0.5"
-        style={{ touchAction: "none" }}
-        onPointerMove={handlePointerMove}
-      >
-        {/* Time labels */}
-        <div className="flex flex-col gap-0.5" style={{ width: 20 }}>
-          {Array.from({ length: SLOT_COUNT }, (_, i) => (
-            <div
-              key={i}
-              className="flex items-center justify-end text-[9px] text-gray-300 leading-none h-3.5 md:h-[10px]"
-            >
-              {hourLabel(i)}
+    <div className="flex select-none flex-col gap-2">
+      <div>
+        {/* Day header row */}
+        <div className="flex pb-1">
+          <div className="w-8 flex-shrink-0" />
+          {DAY_SHORT.map((d) => (
+            <div key={d} className="flex-1 text-center text-xs text-muted">
+              {d}
             </div>
           ))}
         </div>
 
-        {/* Day columns */}
-        {DAYS.map((_, dayIdx) => (
-          <div key={dayIdx} className="flex-1 flex flex-col gap-0.5">
-            {Array.from({ length: SLOT_COUNT }, (_, slotIdx) => {
-              const blocked = cells.has(slotKey(dayIdx, slotIdx));
-              return (
-                <div
-                  key={slotIdx}
-                  data-day={dayIdx}
-                  data-slot={slotIdx}
-                  className={`rounded-[2px] cursor-crosshair transition-colors duration-75 h-3.5 md:h-[10px] ${
-                    blocked
-                      ? "bg-red-300 border border-red-400"
-                      : "bg-gray-100 hover:bg-gray-200"
-                  }`}
-                  onPointerDown={(e) => handlePointerDown(e, dayIdx, slotIdx)}
-                />
-              );
-            })}
+        {/* Time labels + framed grid. touch-action:none prevents page scroll
+            during drag. Cell dividers (not gaps) connect the grid visually. */}
+        <div className="flex">
+          <div className="flex w-8 flex-shrink-0 flex-col">
+            {Array.from({ length: SLOT_COUNT }, (_, i) => (
+              <div
+                key={i}
+                className="flex h-4 items-start justify-end pr-1 text-xs leading-none text-muted md:h-3"
+              >
+                {hourLabel(i)}
+              </div>
+            ))}
           </div>
-        ))}
+
+          <div
+            className="flex flex-1 divide-x divide-line overflow-hidden rounded-sm border border-line bg-surface"
+            style={{ touchAction: "none" }}
+            onPointerMove={handlePointerMove}
+          >
+            {DAYS.map((_, dayIdx) => (
+              <div key={dayIdx} className="flex flex-1 flex-col">
+                {Array.from({ length: SLOT_COUNT }, (_, slotIdx) => {
+                  const blocked = cells.has(slotKey(dayIdx, slotIdx));
+                  return (
+                    <div
+                      key={slotIdx}
+                      data-day={dayIdx}
+                      data-slot={slotIdx}
+                      className={`h-4 cursor-crosshair transition-colors duration-75 md:h-3 ${
+                        slotIdx % 2 === 0 && slotIdx > 0 ? "border-t border-line" : ""
+                      } ${blocked ? "bg-accent-tint" : "hover:bg-surface-2"}`}
+                      onPointerDown={(e) => handlePointerDown(e, dayIdx, slotIdx)}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Legend + clear */}
-      <div className="flex items-center justify-between mt-1.5">
-        <span className="text-[9px] text-gray-400">
-          Tap or drag to block times
-        </span>
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted">Tap or drag to block times</span>
         {hasBlocked && (
           <button
             onClick={() => setCells(new Set())}
-            className="text-[9px] text-red-400 hover:text-red-600 transition-colors cursor-pointer"
+            className="rounded-sm px-2 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-fg cursor-pointer"
           >
             Clear all
           </button>
