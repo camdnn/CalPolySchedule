@@ -4,7 +4,7 @@ The main scheduler dashboard for Mustang Scheduler. Default-exports `Dashboard`,
 
 ## Layout
 
-- **Sidebar** (`<aside>`): term picker and course input up front; filters and preferences sit in a collapsed **Refine** section (`refineOpen`) whose badge counts active filters. The footer holds the one primary action, **Generate schedules**. Drawer on mobile (`<768px`, toggled by a hamburger header that also shows a tappable "term · N courses" summary), full-height column on desktop.
+- **Sidebar** (`<aside>`): term picker and course input up front; filters and preferences sit in a collapsed **Refine** section (`refineOpen`) whose badge counts active filters. The footer holds the one primary action, **Generate schedules**. A `ThemeToggle` (light by default, see `../utils/theme.ts`) sits top-left: beside the wordmark on desktop, beside the menu button on mobile. Drawer on mobile (`<768px`, toggled by a hamburger header that also shows a tappable "term · N courses" summary), full-height column on desktop.
 - **Main area** (`<main>`): an optional welcome-back banner, a **Schedules | Sections** tab bar, active filter chips, then the content: the `GettingStarted` checklist before there's anything to show, a `ResultsSkeleton` while loading, or the results panel for the current `viewMode`.
 
 ## Data flow

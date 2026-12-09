@@ -77,6 +77,13 @@ approve, strike through (`~~ ~~`) to reject.
 - [ ] **Zeigarnik / peak-end** — no way to keep a schedule you like. → "Save"
   (star) a schedule; saved ones persist and show first on return.
 
+## Theme
+
+- [x] **Default effect / Jakob's law**: dark mode followed the OS setting with
+  no way to switch. → A sun/moon toggle sits top-left (desktop: beside the
+  wordmark; mobile: beside the menu button). Light is the default; the
+  choice is remembered and applied before first paint.
+
 ## Contact widget
 
 - [ ] **Touch targets** — close button is ~24px. → `::before` hit area.

@@ -5,8 +5,9 @@
    - All colors are OKLCH. Components only use these tokens (no palette
      classes, no hex). Tailwind's default palette/type/radius scales are
      cleared so off-system values fail loudly.
-   - Light values live in @theme; dark overrides re-tune (not invert) the
-     palette in the prefers-color-scheme block below.
+   - Light values live in @theme and are the default; dark overrides re-tune
+     (not invert) the palette under [data-theme="dark"], set by the theme
+     toggle (see src/utils/theme.ts and the inline script in index.html).
    ────────────────────────────────────────────────────────────────────────── */
 @theme {
   --color-*: initial;
@@ -83,44 +84,43 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: oklch(0.17 0.006 160);
-    --color-surface: oklch(0.205 0.007 160);
-    --color-surface-2: oklch(0.25 0.008 160);
-    --color-raised: oklch(0.28 0.008 160);
-    --color-scrim: rgb(0 0 0 / 0.55);
+/* Dark theme: opt-in via the toggle, which sets data-theme on <html>. */
+:root[data-theme="dark"] {
+  --color-bg: oklch(0.17 0.006 160);
+  --color-surface: oklch(0.205 0.007 160);
+  --color-surface-2: oklch(0.25 0.008 160);
+  --color-raised: oklch(0.28 0.008 160);
+  --color-scrim: rgb(0 0 0 / 0.55);
 
-    --color-fg: oklch(0.95 0.005 160);
-    --color-muted: oklch(0.73 0.01 160);
+  --color-fg: oklch(0.95 0.005 160);
+  --color-muted: oklch(0.73 0.01 160);
 
-    --color-line: rgb(255 255 255 / 0.12);
-    --color-line-strong: rgb(255 255 255 / 0.22);
+  --color-line: rgb(255 255 255 / 0.12);
+  --color-line-strong: rgb(255 255 255 / 0.22);
 
-    --color-accent: oklch(0.74 0.13 160);
-    --color-accent-hover: oklch(0.8 0.13 160);
-    --color-on-accent: oklch(0.18 0.02 160);
-    --color-accent-tint: oklch(0.31 0.05 160);
-    --color-accent-ink: oklch(0.86 0.1 160);
+  --color-accent: oklch(0.74 0.13 160);
+  --color-accent-hover: oklch(0.8 0.13 160);
+  --color-on-accent: oklch(0.18 0.02 160);
+  --color-accent-tint: oklch(0.31 0.05 160);
+  --color-accent-ink: oklch(0.86 0.1 160);
 
-    --color-success: oklch(0.78 0.14 150);
-    --color-success-tint: oklch(0.3 0.05 150);
-    --color-warning: oklch(0.83 0.13 85);
-    --color-warning-tint: oklch(0.32 0.05 85);
-    --color-danger: oklch(0.74 0.15 25);
-    --color-danger-tint: oklch(0.3 0.06 25);
+  --color-success: oklch(0.78 0.14 150);
+  --color-success-tint: oklch(0.3 0.05 150);
+  --color-warning: oklch(0.83 0.13 85);
+  --color-warning-tint: oklch(0.32 0.05 85);
+  --color-danger: oklch(0.74 0.15 25);
+  --color-danger-tint: oklch(0.3 0.06 25);
 
-    --color-course-1: oklch(0.55 0.12 250);
-    --color-course-2: oklch(0.55 0.12 300);
-    --color-course-3: oklch(0.55 0.12 45);
-    --color-course-4: oklch(0.55 0.12 355);
-    --color-course-5: oklch(0.55 0.09 200);
-    --color-course-6: oklch(0.55 0.1 85);
+  --color-course-1: oklch(0.55 0.12 250);
+  --color-course-2: oklch(0.55 0.12 300);
+  --color-course-3: oklch(0.55 0.12 45);
+  --color-course-4: oklch(0.55 0.12 355);
+  --color-course-5: oklch(0.55 0.09 200);
+  --color-course-6: oklch(0.55 0.1 85);
 
-    /* Depth comes from lighter surfaces in dark mode, not shadows. */
-    --elevation: none;
-    color-scheme: dark;
-  }
+  /* Depth comes from lighter surfaces in dark mode, not shadows. */
+  --elevation: none;
+  color-scheme: dark;
 }
 
 /* Elevation for raised elements: soft shadow on light, none on dark. */

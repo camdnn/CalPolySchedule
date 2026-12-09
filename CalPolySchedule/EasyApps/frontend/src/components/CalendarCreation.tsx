@@ -25,6 +25,7 @@ import GeneratedSchedulesPanel from "./GeneratedSchedulesPanel.tsx";
 import WeekBlockGrid from "./WeekBlockGrid.tsx";
 import LoadingStatus from "./LoadingStatus.tsx";
 import GettingStarted from "./GettingStarted.tsx";
+import ThemeToggle from "./ThemeToggle.tsx";
 import { FieldLabel, ErrorState, ResultsSkeleton, Spinner } from "./ui.tsx";
 import {
   CalendarDays,
@@ -511,6 +512,7 @@ export default function Dashboard() {
             <Menu size={20} strokeWidth={2} aria-hidden="true" />
           )}
         </button>
+        <ThemeToggle />
         {/* Summary of what's entered; tap to edit. Recognition over recall. */}
         {selectedTerm && courses.length > 0 && !sidebarOpen ? (
           <button
@@ -545,8 +547,9 @@ export default function Dashboard() {
           className={`fixed md:static top-14 bottom-0 md:h-full left-0 z-40 flex w-80 flex-shrink-0 flex-col border-r border-line bg-surface transform transition-transform duration-300 ease-in-out md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
-            <div className="hidden px-2 pt-2 pb-2 md:block">
+            <div className="hidden items-center justify-between pt-1 pl-2 md:flex">
               <Wordmark />
+              <ThemeToggle />
             </div>
 
             {/* ── Group 1: What ─────────────────────────────────────── */}
