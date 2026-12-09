@@ -149,111 +149,115 @@ body {
   outline-offset: 2px;
 }
 
-/* ── Range slider (filled track set inline via --pct) ─────────────────── */
-.slider {
-  appearance: none;
-  height: 4px;
-  border-radius: 9999px;
-  cursor: pointer;
-  background: linear-gradient(
-    to right in oklch,
-    var(--color-accent) var(--pct, 0%),
-    var(--color-line-strong) var(--pct, 0%)
-  );
-}
-.slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 9999px;
-  background: var(--color-accent);
-  border: 2px solid var(--color-surface);
-}
-.slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 9999px;
-  background: var(--color-accent);
-  border: 2px solid var(--color-surface);
-}
+/* Hand-written component classes live in the components layer so
+   utilities can still override them and the Tailwind lint rule knows them. */
+@layer components {
+  /* ── Range slider (filled track set inline via --pct) ─────────────────── */
+  .slider {
+    appearance: none;
+    height: 4px;
+    border-radius: 9999px;
+    cursor: pointer;
+    background: linear-gradient(
+      to right in oklch,
+      var(--color-accent) var(--pct, 0%),
+      var(--color-line-strong) var(--pct, 0%)
+    );
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    border: 2px solid var(--color-surface);
+  }
+  .slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    border: 2px solid var(--color-surface);
+  }
 
-/* ── Horizontal overflow hint: fade edges of scrollable rows ──────────── */
-.fade-x {
-  mask: linear-gradient(90deg, transparent, black 8% 92%, transparent);
-}
-@media (min-width: 768px) {
+  /* ── Horizontal overflow hint: fade edges of scrollable rows ──────────── */
   .fade-x {
-    mask: none;
+    mask: linear-gradient(90deg, transparent, black 8% 92%, transparent);
   }
-}
+  @media (min-width: 768px) {
+    .fade-x {
+      mask: none;
+    }
+  }
 
-/* ── Loading status dots ──────────────────────────────────────────────── */
-@keyframes ls-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.25;
-    transform: translateY(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
-.ls-dot {
-  animation: ls-dot 1.2s ease-in-out infinite;
-}
-.ls-dot:nth-child(2) {
-  animation-delay: 180ms;
-}
-.ls-dot:nth-child(3) {
-  animation-delay: 360ms;
-}
-@keyframes ls-msg {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.ls-msg {
-  animation: ls-msg 0.25s ease-out both;
-}
-
-/* ── Contact widget panel ─────────────────────────────────────────────── */
-.cw-panel {
-  transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
-}
-.cw-panel[data-open="false"] {
-  opacity: 0;
-  transform: translateY(100%);
-  pointer-events: none;
-}
-.cw-panel[data-open="true"] {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-@media (min-width: 768px) {
-  .cw-panel[data-open="false"] {
-    transform: translateY(12px) scale(0.96);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ls-dot,
-  .ls-msg {
-    animation: none;
+  /* ── Loading status dots ──────────────────────────────────────────────── */
+  @keyframes ls-dot {
+    0%,
+    60%,
+    100% {
+      opacity: 0.25;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
   }
   .ls-dot {
-    opacity: 0.5;
+    animation: ls-dot 1.2s ease-in-out infinite;
   }
+  .ls-dot:nth-child(2) {
+    animation-delay: 180ms;
+  }
+  .ls-dot:nth-child(3) {
+    animation-delay: 360ms;
+  }
+  @keyframes ls-msg {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .ls-msg {
+    animation: ls-msg 0.25s ease-out both;
+  }
+
+  /* ── Contact widget panel ─────────────────────────────────────────────── */
   .cw-panel {
-    transition: none;
+    transition:
+      opacity 0.25s ease,
+      transform 0.25s ease;
+  }
+  .cw-panel[data-open="false"] {
+    opacity: 0;
+    transform: translateY(100%);
+    pointer-events: none;
+  }
+  .cw-panel[data-open="true"] {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  @media (min-width: 768px) {
+    .cw-panel[data-open="false"] {
+      transform: translateY(12px) scale(0.96);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ls-dot,
+    .ls-msg {
+      animation: none;
+    }
+    .ls-dot {
+      opacity: 0.5;
+    }
+    .cw-panel {
+      transition: none;
+    }
   }
 }
