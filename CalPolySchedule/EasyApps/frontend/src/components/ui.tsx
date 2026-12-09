@@ -90,7 +90,12 @@ export function IconSwap({
         key={swapKey}
         className="flex"
         initial={{ opacity: 0, scale: 0.95, filter: "blur(2px)" }}
-        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+        animate={{
+          opacity: 1,
+          scale: 1,
+          filter: "blur(0px)",
+          transitionEnd: { filter: "none" },
+        }}
         exit={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
         transition={{ duration: DURATION.fast, ease: EASE_OUT }}
       >
