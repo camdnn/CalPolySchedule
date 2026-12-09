@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { m } from "motion/react";
 import {
   CalendarRange,
@@ -306,7 +307,10 @@ function CompareDrawer({
   const cmA = courseColorMap(scheduleA.sections);
   const cmB = courseColorMap(scheduleB.sections);
 
-  return (
+  // Portaled to <body>: a fixed element inside an ancestor with a transform
+  // or filter (tab crossfade, card layout animations) is positioned against
+  // that ancestor instead of the viewport, so the drawer would vanish.
+  return createPortal(
     <div
       className="elevated fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-xl border-t border-line bg-raised"
       style={{ height: "62dvh" }}
@@ -384,7 +388,8 @@ function CompareDrawer({
           </div>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

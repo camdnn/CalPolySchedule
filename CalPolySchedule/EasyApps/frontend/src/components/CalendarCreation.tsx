@@ -1018,7 +1018,13 @@ export default function Dashboard() {
             <m.div
               key={viewMode}
               initial={{ opacity: 0, filter: "blur(2px)" }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
+              // Clear the filter once settled: any filter (even blur(0px))
+              // makes this the containing block for fixed descendants.
+              animate={{
+                opacity: 1,
+                filter: "blur(0px)",
+                transitionEnd: { filter: "none" },
+              }}
               exit={{ opacity: 0, filter: "blur(2px)" }}
               transition={{ duration: DURATION.base, ease: EASE_OUT }}
             >
