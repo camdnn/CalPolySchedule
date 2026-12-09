@@ -7,7 +7,7 @@ on:
 
 jobs:
   frontend:
-    name: Frontend — typecheck & build
+    name: Frontend — lint, test & build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,6 +26,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Unit tests
+        run: npm test
 
       - name: Build (typecheck + vite)
         run: npm run build
