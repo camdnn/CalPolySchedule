@@ -411,8 +411,13 @@ export default function GeneratedSchedulesPanel({
   const [compareSelected, setCompare] = useState<number[]>([]); // indices into sorted list
   // Tracks which schedule cards have their class-number panel expanded.
   const [openNbrCards, setOpenNbrCards] = useState<Set<number>>(new Set());
-  // Stores the most recently copied card index for temporary success feedback.
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  // The card whose class numbers were just copied (or failed to copy). This is
+  // the end of the user's task, so the confirmation stays put (no timeout).
+  // It's an index into the sorted list, so it clears on re-sort.
+  const [copied, setCopied] = useState<{ idx: number; ok: boolean } | null>(
+    null,
+  );
+  const copiedIdx = copied?.ok ? copied.idx : null;
 
   // Reset compare + sort when new schedules arrive.
   // Done during render (not in a useEffect) so React skips the extra paint cycle.
@@ -422,6 +427,7 @@ export default function GeneratedSchedulesPanel({
     setSortMode(defaultSort);
     setCompareMode(false);
     setCompare([]);
+    setCopied(null);
   }
 
   if (!hasGenerated) {
@@ -461,11 +467,14 @@ export default function GeneratedSchedulesPanel({
   }
 
   // Copies one class number per line for easy pasting into registration tools.
-  function copyNbrs(idx: number, sections: ScheduleRowProps[]) {
+  async function copyNbrs(idx: number, sections: ScheduleRowProps[]) {
     const text = sections.map((s) => s.class_nbr).join("\n");
-    navigator.clipboard.writeText(text);
-    setCopiedIdx(idx);
-    setTimeout(() => setCopiedIdx(null), 1500);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied({ idx, ok: true });
+    } catch {
+      setCopied({ idx, ok: false });
+    }
   }
 
   // Keep a rolling selection of at most 2 schedules.
@@ -503,7 +512,10 @@ export default function GeneratedSchedulesPanel({
                   key={key}
                   role="radio"
                   aria-checked={sortMode === key}
-                  onClick={() => setSortMode(key)}
+                  onClick={() => {
+                    setSortMode(key);
+                    setCopied(null);
+                  }}
                   className={toggleBtn(sortMode === key)}
                 >
                   {label}
@@ -631,6 +643,31 @@ export default function GeneratedSchedulesPanel({
                     </div>
                   ))}
                 </div>
+                {copied?.idx === idx &&
+                  (copied.ok ? (
+                    <div
+                      role="status"
+                      className="flex items-start gap-3 rounded-md bg-success-tint p-3"
+                    >
+                      <span className="pop-in flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-success text-surface">
+                        <Check size={18} strokeWidth={2.5} aria-hidden="true" />
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        <p className="text-sm font-semibold text-fg">
+                          {sched.sections.length} class number
+                          {sched.sections.length !== 1 ? "s" : ""} copied
+                        </p>
+                        <p className="text-xs text-muted">
+                          Next: paste them into your enrollment cart.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p role="alert" className="text-xs text-danger">
+                      Couldn't copy automatically. Select the numbers above
+                      and copy them by hand.
+                    </p>
+                  ))}
               </div>
             )}
 

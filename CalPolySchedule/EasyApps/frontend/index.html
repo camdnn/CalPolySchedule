@@ -11,6 +11,14 @@
     <link rel="apple-touch-icon" href="schedule.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CalPoly Schedule Builder</title>
+    <!-- Apply a saved theme before first paint; light is the default.
+         Key and attribute must match src/utils/theme.ts. -->
+    <script>
+      try {
+        if (localStorage.getItem("mustang-scheduler:theme") === "dark")
+          document.documentElement.dataset.theme = "dark";
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

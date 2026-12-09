@@ -63,3 +63,11 @@ export const termToCode = (termDisplay: string): string => {
   const lastTwo = year.slice(-2);
   return `2${lastTwo}${quarterCodes[quarter]}`;
 };
+
+// Terms arrive newest-first; students plan for the newest open term, so that
+// is the default. A term saved from a previous visit wins while still offered.
+export const pickDefaultTerm = (
+  terms: Term[],
+  savedCode: string | null,
+): Term | null =>
+  terms.find((t) => t.code === savedCode) ?? terms[0] ?? null;
