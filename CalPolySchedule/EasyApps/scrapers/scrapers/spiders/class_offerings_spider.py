@@ -1,6 +1,8 @@
 import scrapy
 from datetime import datetime
 
+from scrapers.site_check import SCHEDULE_SITE, VPN_HINT, site_reachable
+
 
 def _parse_time(raw: str | None) -> str | None:
     """
@@ -62,6 +64,12 @@ class ClassOfferingsSpider(scrapy.Spider):
 
     # ── Start at the homepage ──────────────────────────────────
     def start_requests(self):
+        # The site is only reachable on Cal Poly's VPN. Fail fast with a clear
+        # message instead of sitting through Scrapy's timeouts and retries.
+        if not site_reachable(SCHEDULE_SITE):
+            self.logger.error(VPN_HINT)
+            return
+
         # Entry point for this spider. We start from the current-term index
         # and then follow term-specific subject links found there.
         yield scrapy.Request(url=self.BASE_URL + "index_next.htm", callback=self.parse_homepage)

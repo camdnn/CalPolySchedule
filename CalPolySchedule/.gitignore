@@ -39,3 +39,9 @@ env/
 *.sw?
 
 node_modules/
+
+# Scheduled scrape (EasyApps/scrapers)
+.scrape_state.json
+.scrape.lock
+.last_scrape_stats.json
+.scrape_state.tmp
