@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 import traceback
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -50,19 +50,28 @@ def log(msg):
 
 # ── notifications ──────────────────────────────────────────────────────
 
-def notify(message, mention=False):
-    """Send to macOS and Discord. mention=True @mentions you on Discord (needs DISCORD_USER_ID)."""
-    log(f"notify: {message}")
-    _notify_mac(message)
-    _notify_discord(message, mention)
+def notify(headline, details="", mention=False):
+    """Send to macOS and Discord. mention=True @mentions you on Discord (needs DISCORD_USER_ID).
+
+    headline and details may use Discord markdown (**bold**, `code`); it is
+    stripped for the macOS notification.
+    """
+    log(f"notify: {_plain(headline)} | {_plain(details)}")
+    _notify_mac(_plain(headline), _plain(details))
+    _notify_discord(f"**{headline}**" + (f"\n{details}" if details else ""), mention)
 
 
-def _notify_mac(message):
+def _plain(text):
+    return text.replace("**", "").replace("`", "")
+
+
+def _notify_mac(headline, details):
     script = ["-e", "on run argv", "-e",
-              "display notification (item 1 of argv) with title (item 2 of argv)",
+              "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)",
               "-e", "end run"]
     try:
-        subprocess.run(["osascript", *script, message, TITLE], check=False, timeout=10)
+        subprocess.run(["osascript", *script, details or headline, TITLE, headline if details else ""],
+                       check=False, timeout=10)
     except Exception as exc:  # a failed notification must never stop the run
         log(f"mac notification failed: {exc}")
 
@@ -120,7 +129,10 @@ def wait_for_vpn():
         subprocess.run(["open", "-a", "GlobalProtect"], check=False, timeout=10)
     except Exception as exc:
         log(f"could not open GlobalProtect: {exc}")
-    notify(f"Connect the VPN (GlobalProtect) to run the class scrape. Waiting {VPN_WAIT_TEXT}.", mention=True)
+    until = (datetime.now() + timedelta(seconds=VPN_WAIT_SECONDS)).strftime("%-I:%M %p")
+    notify("🔌 Connect the VPN to run the class scrape",
+           f"Open **GlobalProtect** and connect. Waiting **{VPN_WAIT_TEXT}** (until **{until}**).",
+           mention=True)
     deadline = time.monotonic() + VPN_WAIT_SECONDS
     while time.monotonic() < deadline:
         time.sleep(VPN_POLL_SECONDS)
@@ -154,7 +166,7 @@ def main():
     except Exception:
         # Never fail silently under launchd: log the traceback and tell you.
         log("crashed:\n" + traceback.format_exc())
-        notify(f"Scheduled scrape crashed. See {LOG_FILE}", mention=True)
+        notify("💥 Scheduled scrape crashed", f"Log: `{LOG_FILE}`", mention=True)
         raise
 
 
@@ -179,25 +191,32 @@ def _main():
         return
 
     if decision.remind:
-        notify("No upcoming registration dates in registration_dates.json. "
-               "Add next term's Round 1 start / Round 2 end from the Registrar.", mention=True)
+        notify("📅 Add next term's registration dates",
+               "No upcoming registration window in `registration_dates.json`. "
+               "Add the term's **first appointment date** and **last appointment date** from the Registrar.",
+               mention=True)
         save_state(last_reminder=now)
 
     if decision.action == "none":
         return
     if decision.action == "prompt":
         if not wait_for_vpn():
-            notify(f"Skipped: VPN wasn't connected within {VPN_WAIT_TEXT} ({decision.mode} mode). Will try again next run.")
+            notify("⏭️ Scrape skipped",
+                   f"VPN wasn't connected within **{VPN_WAIT_TEXT}**. Will try again next run. "
+                   f"Mode: **{decision.mode}**")
             return
 
     log("starting scrape")
     ok, sections = run_scrape()
     if ok:
         save_state(last_success=datetime.now())
-        notify(f"Scrape done: {sections} sections saved. You can disconnect the VPN.")
+        notify(f"✅ Scrape done: {sections:,} sections saved",
+               f"You can disconnect the VPN. Mode: **{decision.mode}**")
     else:
-        hint = "" if site_reachable() else f" {VPN_HINT}"
-        notify(f"Scrape failed ({sections} sections).{hint} See {LOG_FILE}", mention=True)
+        hint = "" if site_reachable() else f"{VPN_HINT}\n"
+        notify("❌ Scrape failed",
+               f"**{sections:,}** sections saved. {hint}Log: `{LOG_FILE}`",
+               mention=True)
 
 
 if __name__ == "__main__":
