@@ -274,9 +274,17 @@ export default function Dashboard() {
 
   // ── Find Sections ─────────────────────────────────────────────────────────
   // Fetches raw section rows with current filters.
+  // /api/schedule ignores locks, so they're left out of the query used to
+  // decide whether section results are stale.
+  const sectionsQuery = () => {
+    const params = buildParams();
+    params.delete("lockedClassNbrs");
+    return params.toString();
+  };
+
   const handleFindSections = async () => {
     if (!selectedTerm || courses.length === 0) return;
-    const query = buildParams().toString();
+    const query = sectionsQuery();
     setIsSearching(true);
     setSearchError(false);
     try {
@@ -348,27 +356,12 @@ export default function Dashboard() {
     });
   };
 
-  const handleCourseAdd = () => {
-    const text = currentCourse.trim();
-    if (!text) return;
+  // Adds whatever course codes `text` holds (one, or a list). Unparseable
+  // text stays in the box with an inline hint instead of becoming a chip.
+  const submitCourseText = (text: string) => {
     const numbers = isCourseList(text)
       ? parseCourseList(text)
       : [normalizeCourse(text)].filter((n): n is string => n !== null);
-    if (numbers.length === 0) {
-      setCourseError(true);
-      return;
-    }
-    addCourses(numbers);
-    setCurrentCourse("");
-    setCourseError(false);
-  };
-
-  // Multi-paste: "CSC 1001, MATH 1261\nCPE 2010" → several courses at once.
-  const handleCoursePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData("text");
-    if (!isCourseList(text)) return;
-    e.preventDefault();
-    const numbers = parseCourseList(text);
     if (numbers.length === 0) {
       setCurrentCourse(text);
       setCourseError(true);
@@ -377,6 +370,18 @@ export default function Dashboard() {
     addCourses(numbers);
     setCurrentCourse("");
     setCourseError(false);
+  };
+
+  const handleCourseAdd = () => {
+    if (currentCourse.trim()) submitCourseText(currentCourse.trim());
+  };
+
+  // Multi-paste: "CSC 1001, MATH 1261\nCPE 2010" → several courses at once.
+  const handleCoursePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text");
+    if (!isCourseList(text)) return;
+    e.preventDefault();
+    submitCourseText(text);
   };
 
   const removeCourse = (id: string) =>
@@ -419,7 +424,7 @@ export default function Dashboard() {
   // term, courses or filters changed since the last search.
   const openSectionsTab = () => {
     setViewMode("sections");
-    if (canSearch && !isSearching && buildParams().toString() !== lastSectionsQuery) {
+    if (canSearch && !isSearching && sectionsQuery() !== lastSectionsQuery) {
       handleFindSections();
     }
   };
@@ -1038,7 +1043,7 @@ export default function Dashboard() {
           ) : (
             <>
               {/* Inputs changed since this search: offer a one-tap refresh. */}
-              {hasSearched && buildParams().toString() !== lastSectionsQuery && (
+              {hasSearched && sectionsQuery() !== lastSectionsQuery && (
                 <div className="mx-auto mb-4 flex w-full max-w-3xl items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-2">
                   <p className="text-sm text-muted">
                     Your courses or filters changed.

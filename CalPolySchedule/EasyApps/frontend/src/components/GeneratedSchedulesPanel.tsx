@@ -412,7 +412,8 @@ export default function GeneratedSchedulesPanel({
   // Tracks which schedule cards have their class-number panel expanded.
   const [openNbrCards, setOpenNbrCards] = useState<Set<number>>(new Set());
   // The card whose class numbers were just copied (or failed to copy). This is
-  // the end of the user's task, so the confirmation stays until dismissed.
+  // the end of the user's task, so the confirmation stays put (no timeout).
+  // It's an index into the sorted list, so it clears on re-sort.
   const [copied, setCopied] = useState<{ idx: number; ok: boolean } | null>(
     null,
   );
@@ -511,7 +512,10 @@ export default function GeneratedSchedulesPanel({
                   key={key}
                   role="radio"
                   aria-checked={sortMode === key}
-                  onClick={() => setSortMode(key)}
+                  onClick={() => {
+                    setSortMode(key);
+                    setCopied(null);
+                  }}
                   className={toggleBtn(sortMode === key)}
                 >
                   {label}

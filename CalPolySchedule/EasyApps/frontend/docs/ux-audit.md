@@ -34,8 +34,8 @@ approve, strike through (`~~ ~~`) to reject.
 - [x] **Doherty threshold** — spinner plus a fake "Checking ~N combinations"
   counter. → Skeleton cards shaped like the results; after 3s, "The server is
   waking up — this can take up to 30 seconds." The fake counter was removed.
-- [x] **Peak-end rule** — "Copy all" flashed "Copied" for 1.5s. → A persistent
-  success card with a pop-in check: "N class numbers copied — Next: paste them
+- [x] **Peak-end rule** — "Copy all" flashed "Copied" for 1.5s. → A success card
+  that stays (no timeout) with a pop-in check: "N class numbers copied — Next: paste them
   into your enrollment cart." Clipboard failure shows a manual fallback.
 - [x] **Paradox of the active user / goal-gradient** — empty state before the
   first run. → 3-step checklist with a progress bar; step 1 is usually
