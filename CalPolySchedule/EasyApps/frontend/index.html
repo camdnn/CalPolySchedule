@@ -14,10 +14,13 @@
     <!-- Apply a saved theme before first paint; light is the default.
          Key and attribute must match src/utils/theme.ts. -->
     <script>
+      // Dark unless light was explicitly saved (mirrors resolveTheme).
+      var t = "dark";
       try {
-        if (localStorage.getItem("mustang-scheduler:theme") === "dark")
-          document.documentElement.dataset.theme = "dark";
+        if (localStorage.getItem("mustang-scheduler:theme") === "light")
+          t = "light";
       } catch (e) {}
+      document.documentElement.dataset.theme = t;
     </script>
   </head>
   <body>
