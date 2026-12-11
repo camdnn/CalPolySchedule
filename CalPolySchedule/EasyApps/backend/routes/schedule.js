@@ -1,6 +1,16 @@
 const express = require("express");
 const router = express.Router();
 const { pool } = require("../db/index");
+const { createProfessorCache } = require("../lib/professorCache");
+
+// PolyRatings data changes only when the scraper runs; refresh hourly.
+const professorCache = createProfessorCache({
+  load: async () =>
+    (await pool.query(
+      `SELECT professor_name, overall_rating, num_evals, professor_key FROM professor_ratings`
+    )).rows,
+  ttlMs: 60 * 60 * 1000,
+});
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -111,22 +121,42 @@ const SELECT_COLS = `
   o.end_time,
   o.facility_descr  AS location,
   o.instructor_name,
-  o.enrollment_available,
-  pr.overall_rating,
-  pr.num_evals,
-  pr.professor_key
+  o.enrollment_available
 `;
 
-// Shared join for both endpoints:
-// - terms join scopes offerings by term code
-// - professor_ratings left join enriches with rating data when name match exists
+// Shared join for both endpoints: terms join scopes offerings by term code.
+// Professor ratings are attached afterwards in JS (see attachRatings).
 const FROM_JOIN = `
   FROM class_offerings o
   JOIN  terms t ON t.id = o.term_id
-  LEFT JOIN professor_ratings pr
-    ON LOWER(o.instructor_name) LIKE
-       '%%' || LOWER(SPLIT_PART(pr.professor_name, ',', 1)) || '%%'
 `;
+
+// Sections with several meeting rows (same class_nbr) keep only the first.
+// Pre-existing behaviour, kept for now; multi-meeting support comes later.
+function onePerSection(rows) {
+  const seen = new Set();
+  return rows.filter((row) => !seen.has(row.class_nbr) && seen.add(row.class_nbr));
+}
+
+// Adds overall_rating / num_evals / professor_key from the matched PolyRatings
+// professor (all null when there is no confident match, or ratings are down).
+async function attachRatings(rows) {
+  let matcher = null;
+  try {
+    matcher = await professorCache.get();
+  } catch (err) {
+    console.error("Professor ratings unavailable:", err.message);
+  }
+  return rows.map((row) => {
+    const p = matcher?.match(row.instructor_name) ?? null;
+    return {
+      ...row,
+      overall_rating: p?.overall_rating ?? null,
+      num_evals: p?.num_evals ?? null,
+      professor_key: p?.professor_key ?? null,
+    };
+  });
+}
 
 // Two sections conflict when they share a day AND their times overlap
 function sectionsConflict(a, b) {
@@ -191,21 +221,7 @@ router.get("/schedule", async (req, res) => {
     `;
     // DB returns all matching rows first; remaining filters are easy to apply in JS.
     const result = await pool.query(SQL, params);
-    let rows = result.rows;
-
-    // Deduplicate: the professor_ratings LIKE join can match multiple professors
-    // with the same last name, producing duplicate rows for the same section.
-    // Keep the row with the highest num_evals (most specific match).
-    {
-      const byNbr = new Map();
-      for (const row of rows) {
-        const existing = byNbr.get(row.class_nbr);
-        if (!existing || (row.num_evals ?? -1) > (existing.num_evals ?? -1)) {
-          byNbr.set(row.class_nbr, row);
-        }
-      }
-      rows = [...byNbr.values()];
-    }
+    let rows = await attachRatings(onePerSection(result.rows));
 
     // Keep unrated sections (null) so users are not over-filtered.
     if (minRating) {
@@ -254,19 +270,7 @@ router.get("/generate", async (req, res) => {
     `;
     // This fetch is the candidate pool for combinatorial schedule generation.
     const result = await pool.query(SQL, params);
-    let rows = result.rows;
-
-    // Deduplicate: professor LIKE join can produce duplicate rows per section.
-    {
-      const byNbr = new Map();
-      for (const row of rows) {
-        const existing = byNbr.get(row.class_nbr);
-        if (!existing || (row.num_evals ?? -1) > (existing.num_evals ?? -1)) {
-          byNbr.set(row.class_nbr, row);
-        }
-      }
-      rows = [...byNbr.values()];
-    }
+    let rows = await attachRatings(onePerSection(result.rows));
 
     // Filter by min rating (keep unknowns)
     if (minRating) {
