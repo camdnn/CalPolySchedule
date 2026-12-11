@@ -11,6 +11,7 @@
 //      the instructor's first given name is itself an initial ("Bruellman, R")
 // The single best candidate wins; a tie or no candidate -> null.
 
+const { meanRating } = require("./scoring");
 const { isNicknameOf } = require("./nicknames");
 
 const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
@@ -82,7 +83,8 @@ function createProfessorMatcher(professors) {
     return winners.length === 1 ? winners[0][0] : null;
   }
 
-  return { match };
+  // The prior for schedule scoring (see scoring.js).
+  return { match, meanRating: meanRating(professors) };
 }
 
 module.exports = { createProfessorMatcher };

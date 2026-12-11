@@ -18,6 +18,8 @@ import type {
 } from "../props/CaldendarProps.ts";
 import { EmptyState, IconSwap, Odometer } from "./ui.tsx";
 import { markShown, move, staggerIn, wasShown } from "../utils/motion.ts";
+import type { SortMode } from "../utils/generateResponse.ts";
+import { meetingsOf } from "../utils/meetings.ts";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const GRID_START = 7; // 7 AM
@@ -45,13 +47,6 @@ const COURSE_COLORS = [
 ];
 
 // ── Sort types ────────────────────────────────────────────────────────────────
-type SortMode =
-  | "rating"
-  | "compact"
-  | "fewest-days"
-  | "earliest-start"
-  | "latest-end";
-
 const SORT_OPTIONS: { key: SortMode; label: string }[] = [
   { key: "rating", label: "Best rating" },
   { key: "compact", label: "Compact day" },
@@ -99,6 +94,19 @@ function ratingBadge(r: number | null): string {
   return "bg-danger-tint text-danger";
 }
 
+// "MWF · 9:10 AM–10:00 AM, R · 2:10 PM–3:00 PM"
+function meetingText(s: ScheduleRowProps): string {
+  return meetingsOf(s)
+    .map(
+      (mtg) =>
+        formatDays(mtg.days) +
+        (mtg.start_time && mtg.end_time
+          ? ` · ${formatTime(mtg.start_time)}–${formatTime(mtg.end_time)}`
+          : ""),
+    )
+    .join(", ");
+}
+
 function gapLabel(totalGap: number): string {
   return totalGap === 0
     ? "no gaps"
@@ -107,45 +115,34 @@ function gapLabel(totalGap: number): string {
 
 // Schedule-level metrics used for sorting controls.
 function getEarliestStart(s: GeneratedSchedule): string {
-  return s.sections.reduce(
-    (min, sec) =>
-      sec.start_time && (!min || sec.start_time < min) ? sec.start_time : min,
-    "",
-  );
+  return s.sections
+    .flatMap(meetingsOf)
+    .reduce(
+      (min, mtg) =>
+        mtg.start_time && (!min || mtg.start_time < min) ? mtg.start_time : min,
+      "",
+    );
 }
 
 function getLatestEnd(s: GeneratedSchedule): string {
-  return s.sections.reduce(
-    (max, sec) =>
-      sec.end_time && (!max || sec.end_time > max) ? sec.end_time : max,
-    "",
-  );
+  return s.sections
+    .flatMap(meetingsOf)
+    .reduce(
+      (max, mtg) =>
+        mtg.end_time && (!max || mtg.end_time > max) ? mtg.end_time : max,
+      "",
+    );
 }
 
-// Non-mutating sort helper; we always copy before sorting so caller data
-// remains untouched and React state remains predictable.
+// The server already returns rating / compact / fewest-days results in its
+// order (ranked by Bayesian scores the browser doesn't have), so those keep
+// it. Early start and late end reorder the current results here.
 function sortSchedules(
   list: GeneratedSchedule[],
   mode: SortMode,
 ): GeneratedSchedule[] {
   const copy = [...list];
   switch (mode) {
-    case "rating":
-      return copy.sort((a, b) => {
-        if (a.avgRating === null) return 1;
-        if (b.avgRating === null) return -1;
-        return b.avgRating - a.avgRating;
-      });
-    case "compact":
-      return copy.sort((a, b) => a.totalGap - b.totalGap);
-    case "fewest-days":
-      return copy.sort((a, b) => {
-        if (a.daysOnCampus !== b.daysOnCampus)
-          return a.daysOnCampus - b.daysOnCampus;
-        if (a.avgRating === null) return 1;
-        if (b.avgRating === null) return -1;
-        return b.avgRating - a.avgRating;
-      });
     case "earliest-start":
       return copy.sort((a, b) =>
         getEarliestStart(a).localeCompare(getEarliestStart(b)),
@@ -154,6 +151,8 @@ function sortSchedules(
       return copy.sort((a, b) =>
         getLatestEnd(b).localeCompare(getLatestEnd(a)),
       );
+    default:
+      return copy;
   }
 }
 
@@ -257,13 +256,15 @@ function WeekGrid({
               />
             ))}
             {sections
+              .flatMap((s) => meetingsOf(s).map((mtg, i) => ({ s, mtg, i })))
               .filter(
-                (s) => s.days?.includes(day) && s.start_time && s.end_time,
+                ({ mtg }) =>
+                  mtg.days?.includes(day) && mtg.start_time && mtg.end_time,
               )
-              .map((s) => {
+              .map(({ s, mtg, i }) => {
                 // Clock times → % of the display window for absolute placement.
-                const startMin = toMin(s.start_time!) - GRID_START * 60;
-                const endMin = toMin(s.end_time!) - GRID_START * 60;
+                const startMin = toMin(mtg.start_time!) - GRID_START * 60;
+                const endMin = toMin(mtg.end_time!) - GRID_START * 60;
                 const topPct = Math.max(0, (startMin / TOTAL_MIN) * 100);
                 const heightPct = Math.max(
                   1,
@@ -273,7 +274,7 @@ function WeekGrid({
                   colorMap.get(`${s.subject} ${s.catalog_nbr}`) ?? "bg-muted";
                 return (
                   <div
-                    key={`${s.class_nbr}-${day}`}
+                    key={`${s.class_nbr}-${i}-${day}`}
                     className={`absolute inset-x-1 flex flex-col overflow-hidden rounded-sm px-1 text-xs leading-4 font-semibold text-on-course ${color}`}
                     style={{ top: `${topPct}%`, height: `${heightPct}%` }}
                   >
@@ -370,12 +371,7 @@ function CompareDrawer({
                     <span className="w-20 flex-shrink-0 whitespace-nowrap font-medium text-fg">
                       {s.subject} {s.catalog_nbr}
                     </span>
-                    <span className="text-muted">
-                      {formatDays(s.days)}
-                      {s.start_time &&
-                        s.end_time &&
-                        ` · ${formatTime(s.start_time)}–${formatTime(s.end_time)}`}
-                    </span>
+                    <span className="text-muted">{meetingText(s)}</span>
                     {r !== null && (
                       <span className={`ml-auto font-semibold ${ratingColor(r)}`}>
                         {r.toFixed(1)}
@@ -397,7 +393,13 @@ function CompareDrawer({
 interface GeneratedSchedulesPanelProps {
   schedules: GeneratedSchedule[];
   hasGenerated: boolean;
-  defaultSort?: SortMode;
+  // Owned by the parent: a server-ranked sort refetches from /api/generate.
+  sortMode: SortMode;
+  onSortChange: (mode: SortMode) => void;
+  // The server ran out of search time; results are its best so far.
+  truncated: boolean;
+  // A refetch for a new sort is in flight; the current results stay up.
+  busy: boolean;
   onLock: (section: ScheduleRowProps) => void;
   lockedClassNbrs: Set<string>;
 }
@@ -406,16 +408,17 @@ interface GeneratedSchedulesPanelProps {
 export default function GeneratedSchedulesPanel({
   schedules,
   hasGenerated,
-  defaultSort = "rating",
+  sortMode,
+  onSortChange,
+  truncated,
+  busy,
   onLock,
   lockedClassNbrs,
 }: GeneratedSchedulesPanelProps) {
-  // `sortMode`: active ordering strategy for cards.
   // `compareMode`: whether checkboxes + drawer flow is active.
   // `compareSelected`: schedule ids currently selected for comparison.
   // A schedule's id is its index in `schedules` (stable across re-sorts), so
   // per-card state follows the card when sorting moves it.
-  const [sortMode, setSortMode] = useState<SortMode>(defaultSort);
   const [compareMode, setCompareMode] = useState(false);
   const [compareSelected, setCompare] = useState<number[]>([]);
   // Tracks which schedule cards have their class-number panel expanded.
@@ -439,7 +442,6 @@ export default function GeneratedSchedulesPanel({
     setPrevSchedules(schedules);
     setGeneration((g) => g + 1);
     setOpenNbrCards(new Set());
-    setSortMode(defaultSort);
     setCompareMode(false);
     setCompare([]);
     setCopied(null);
@@ -514,7 +516,12 @@ export default function GeneratedSchedulesPanel({
   const compareOpen = compareMode && compareSelected.length === 2;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div
+      aria-busy={busy}
+      className={`mx-auto flex w-full max-w-3xl flex-col gap-4 transition-opacity ${
+        busy ? "opacity-60" : ""
+      }`}
+    >
       {/* ── Summary · sort · compare ───────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
@@ -539,7 +546,7 @@ export default function GeneratedSchedulesPanel({
                   data-press="off"
                   aria-checked={sortMode === key}
                   onClick={() => {
-                    setSortMode(key);
+                    onSortChange(key);
                     setCopied(null);
                   }}
                   className={toggleBtn(sortMode === key)}
@@ -568,6 +575,13 @@ export default function GeneratedSchedulesPanel({
           </button>
         </div>
       </div>
+
+      {truncated && (
+        <p className="text-sm text-muted">
+          Searched as many combinations as we could; add filters or lock a
+          section for guaranteed-best results.
+        </p>
+      )}
 
       {compareMode && compareSelected.length < 2 && (
         <p className="text-center text-xs text-muted">
@@ -744,10 +758,7 @@ export default function GeneratedSchedulesPanel({
                         {s.component} §{s.class_section}
                       </span>
                       <span className="text-xs text-muted">
-                        {formatDays(s.days)}
-                        {s.start_time &&
-                          s.end_time &&
-                          ` · ${formatTime(s.start_time)}–${formatTime(s.end_time)}`}
+                        {meetingText(s)}
                       </span>
                       {s.instructor_name && (
                         <span className="flex w-full items-center gap-2 text-xs text-muted md:ml-auto md:w-auto">

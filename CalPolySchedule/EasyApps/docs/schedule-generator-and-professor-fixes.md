@@ -56,6 +56,13 @@ Agreed 2026-12-10.
   - It refetches when the sort changes.
   - When results are truncated, it shows one line: "Searched as many combinations as we could; add filters or lock a section for guaranteed-best results."
 - **Timing log:** the existing `[generate]` timing log stays, behind a `DEBUG_GENERATE` env flag.
+- **Refinements made during implementation:**
+  - There was no `[generate]` log on `main`, so one was added (load and search times, result count, `truncated`), behind `DEBUG_GENERATE`.
+  - **Multi-meeting sections** (deferred from PR 1): rows that share a `class_nbr` become one section with a `meetings` array (`lib/sections.js`). The top-level `days`/`start_time`/`end_time` keep the first meeting for older clients. Conflicts, gaps, days on campus and the blocked-time filter look at every meeting. The time-window and day filters moved from SQL to JS so a section is kept or dropped whole; TBA meetings still fail them, as the old `NULL` comparisons did. The UI renders every meeting.
+  - **Gaps search is a limited discrepancy search.** Plain compact-first DFS spent the budget under its first few picks: at the first level every section adds 0 gap, so the order there is barely guided. Pass *d* allows *d* departures from the compact-first order on a path, and the last pass is a full search. On 4 real 5-course cases (Spring 2027, 190–253 sections) the best gaps found in 200 ms went from 100/110/50/160 min to 70/60/50/80 min.
+  - **Measured search times** (same cases): rating 2–18 ms and days 7–21 ms, both exhaustive (`truncated: false`). Gaps uses the full 200 ms and is always truncated. The budget stays at 200 ms.
+  - "Early start" and "Late end" are not server sorts. They reorder the current results in the browser without a refetch. The server sorts keep the server's order, since it ranks by Bayesian scores the browser doesn't have.
+  - The prior is the matcher's `meanRating`, falling back to 3.0 only when ratings can't load (when every section is unrated, so it doesn't matter).
 
 ### PR 3: Lecture/lab linking
 - **Open fact:** how schedules.calpoly.edu shows which lab goes with which lecture. Investigate this first.
