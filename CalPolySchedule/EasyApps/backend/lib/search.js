@@ -51,6 +51,8 @@ function searchSchedules({
 }) {
   const compare = COMPARATORS[sort];
   if (!compare) throw new Error(`Unknown sort "${sort}"`);
+  // The budget covers setup (conflict table) as well as the search itself.
+  const deadline = now() + budgetMs;
   const none = { schedules: [], truncated: false };
 
   const size = locked.length + groups.length;
@@ -94,7 +96,6 @@ function searchSchedules({
   }
 
   const top = []; // best first, at most k
-  const deadline = now() + budgetMs;
   let nodes = 0;
   let truncated = false;
   let limited = false; // a branch was skipped for lack of discrepancies

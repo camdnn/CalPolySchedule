@@ -22,6 +22,16 @@ const PRIOR_WEIGHT = 5;
 const FALLBACK_PRIOR = 3;
 const SEARCH_BUDGET_MS = 200;
 const MAX_SCHEDULES = 15;
+// Caps the work one request can ask for (the search's setup is quadratic in
+// the number of sections). Far above any real course load.
+const MAX_COURSES = 10;
+
+// 400 message for a bad term/courses query, or null when it's fine.
+function invalidCourseQuery({ term, courses }) {
+  if (!term || !courses) return "term and courses are required";
+  if (courses.split(",").length > MAX_COURSES) return `at most ${MAX_COURSES} courses`;
+  return null;
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -154,8 +164,9 @@ router.get("/terms", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────
 router.get("/schedule", async (req, res) => {
   try {
-    const { term, courses, startTime, endTime } = req.query;
-    if (!term || !courses) return res.status(400).json({ error: "term and courses are required" });
+    const { startTime, endTime } = req.query;
+    const invalid = invalidCourseQuery(req.query);
+    if (invalid) return res.status(400).json({ error: invalid });
     if (startTime && endTime && startTime > endTime) {
       return res.status(400).json({ error: "startTime must be <= endTime" });
     }
@@ -178,8 +189,9 @@ router.get("/schedule", async (req, res) => {
 router.get("/generate", async (req, res) => {
   try {
     const started = performance.now();
-    const { term, courses, lockedClassNbrs, sort = "rating" } = req.query;
-    if (!term || !courses) return res.status(400).json({ error: "term and courses are required" });
+    const { lockedClassNbrs, sort = "rating" } = req.query;
+    const invalid = invalidCourseQuery(req.query);
+    if (invalid) return res.status(400).json({ error: invalid });
     if (!SORTS.includes(sort)) {
       return res.status(400).json({ error: `sort must be one of: ${SORTS.join(", ")}` });
     }
