@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { m } from "motion/react";
 import type { ScheduleRowProps } from "../props/CaldendarProps.ts";
 import { EmptyState } from "./ui.tsx";
+import { meetingsOf } from "../utils/meetings.ts";
 import { markShown, staggerIn, wasShown } from "../utils/motion.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -181,15 +182,22 @@ export default function ClassResultsPanel({
                       {/* Row 1: days · time · [lock] … seats */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-sm font-semibold text-fg">
-                            {formatDays(section.days)}
-                          </span>
-                          {section.start_time && section.end_time && (
-                            <span className="whitespace-nowrap text-sm text-muted">
-                              {formatTime(section.start_time)}–
-                              {formatTime(section.end_time)}
+                          {meetingsOf(section).map((mtg, i) => (
+                            <span
+                              key={i}
+                              className="flex items-center gap-x-2"
+                            >
+                              <span className="text-sm font-semibold text-fg">
+                                {formatDays(mtg.days)}
+                              </span>
+                              {mtg.start_time && mtg.end_time && (
+                                <span className="whitespace-nowrap text-sm text-muted">
+                                  {formatTime(mtg.start_time)}–
+                                  {formatTime(mtg.end_time)}
+                                </span>
+                              )}
                             </span>
-                          )}
+                          ))}
 
                           {/* Lock state is shared with the generated view. */}
                           <button

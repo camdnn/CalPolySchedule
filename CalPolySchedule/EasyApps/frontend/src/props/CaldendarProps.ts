@@ -16,6 +16,13 @@ export interface LockedSection {
   label: string;     // e.g. "CSC 101 LEC §02"
 }
 
+// One weekly meeting time of a section.
+export interface Meeting {
+  days: string | null;
+  start_time: string | null;
+  end_time: string | null;
+}
+
 export interface ScheduleRowProps {
   subject: string;
   catalog_nbr: string;
@@ -32,6 +39,9 @@ export interface ScheduleRowProps {
   overall_rating: number | null;
   num_evals: number | null;
   professor_key: string | null;
+  // Every meeting (days/start_time/end_time above are the first). Optional
+  // while an older backend may still be live.
+  meetings?: Meeting[];
 };
 
 export interface GeneratedSchedule {

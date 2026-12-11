@@ -1,6 +1,13 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { pickDefaultTerm, type Term } from "../utils/termHelper.ts";
+import {
+  parseGenerateResponse,
+  serverSortFor,
+  type GenerateResult,
+  type ServerSort,
+  type SortMode,
+} from "../utils/generateResponse.ts";
 import {
   isCourseList,
   normalizeCourse,
@@ -164,6 +171,21 @@ export default function Dashboard() {
   const [hasGenerated, setHasGenerated] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateError, setGenerateError] = useState(false);
+  const [generateTruncated, setGenerateTruncated] = useState(false);
+  // Sort of the schedules view. Lives here, not in the panel, because a
+  // server-ranked sort refetches (the server returns the true top results
+  // for each sort) and the panel unmounts while generating.
+  const [sortMode, setSortMode] = useState<SortMode>("rating");
+  // The server sort the current results were ranked by.
+  const [resultsSort, setResultsSort] = useState<ServerSort>("rating");
+  // Refetching for a new sort: the current results stay up, dimmed.
+  const [isResorting, setIsResorting] = useState(false);
+  // Inputs of the last Generate, reused when only the sort changes.
+  const [lastGenerateQuery, setLastGenerateQuery] = useState<string | null>(
+    null,
+  );
+  // Only the latest /generate response is applied (sorts can change quickly).
+  const generateRequest = useRef(0);
   // Query string of the last section search, so opening the Sections tab
   // only refetches when the inputs actually changed.
   const [lastSectionsQuery, setLastSectionsQuery] = useState<string | null>(
@@ -306,24 +328,66 @@ export default function Dashboard() {
   };
 
   // ── Generate Schedules ────────────────────────────────────────────────────
-  // Fetches conflict-free schedule combinations computed server-side.
+  // Fetches the top conflict-free schedules for one sort, computed server-side.
+  const fetchSchedules = async (query: string, sort: ServerSort) => {
+    const request = ++generateRequest.current;
+    const params = new URLSearchParams(query);
+    params.set("sort", sort);
+    const body = await fetchJson<GenerateResult | GeneratedSchedule[]>(
+      `/api/generate?${params}`,
+    );
+    if (request !== generateRequest.current) return; // superseded
+    const { schedules, truncated } = parseGenerateResponse(body);
+    setGeneratedSchedules(schedules);
+    setGenerateTruncated(truncated);
+    setResultsSort(sort);
+    setHasGenerated(true);
+  };
+
   const handleGenerateSchedules = async () => {
     if (!selectedTerm || courses.length === 0) return;
     setSidebarOpen(false); // auto-close drawer on mobile
     setIsGenerating(true);
+    setIsResorting(false);
     setGenerateError(false);
     setViewMode("schedules");
+    // New results start on the sort the "Days on campus" preference implies.
+    setSortMode(defaultSort);
+    const query = buildParams().toString();
+    setLastGenerateQuery(query);
     try {
-      const scheds = await fetchJson<GeneratedSchedule[]>(
-        `/api/generate?${buildParams()}`,
-      );
-      setGeneratedSchedules(scheds);
-      setHasGenerated(true);
+      await fetchSchedules(query, serverSortFor(defaultSort) ?? "rating");
     } catch (e) {
       console.error("Generate failed:", e);
       setGenerateError(true);
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  // Server-ranked sorts refetch the true top results for that sort, using the
+  // inputs of the last Generate. Early start / late end reorder in the panel.
+  const handleSortChange = async (mode: SortMode) => {
+    setSortMode(mode);
+    const sort = serverSortFor(mode);
+    if (!sort || lastGenerateQuery === null) return;
+    if (sort === resultsSort) {
+      // Back to the sort already showing: drop any refetch still in flight.
+      generateRequest.current++;
+      setIsResorting(false);
+      return;
+    }
+    setIsResorting(true);
+    const pending = fetchSchedules(lastGenerateQuery, sort);
+    const request = generateRequest.current;
+    try {
+      await pending;
+    } catch (e) {
+      if (request !== generateRequest.current) return;
+      console.error("Re-sort failed:", e);
+      setGenerateError(true);
+    } finally {
+      if (request === generateRequest.current) setIsResorting(false);
     }
   };
 
@@ -825,7 +889,7 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* Changes default sort of generated schedules client-side. */}
+                {/* Sets the sort new generated schedules start on. */}
                 <div className="flex flex-col gap-2">
                   <FieldLabel>Days on campus</FieldLabel>
                   <div
@@ -1062,7 +1126,10 @@ export default function Dashboard() {
               <GeneratedSchedulesPanel
                 schedules={generatedSchedules}
                 hasGenerated={hasGenerated}
-                defaultSort={defaultSort}
+                sortMode={sortMode}
+                onSortChange={handleSortChange}
+                truncated={generateTruncated}
+                busy={isResorting}
                 onLock={handleLock}
                 lockedClassNbrs={lockedClassNbrs}
               />

@@ -122,3 +122,11 @@ test("never matches on a middle initial alone", () => {
 
   assert.equal(matcher.match("Kenneth R. Harris"), null);
 });
+
+test("exposes the mean rating across all professors, the prior for schedule scoring", () => {
+  const matcher = createProfessorMatcher([
+    { ...prof("Clark, Chris"), overall_rating: "3.00" },
+    { ...prof("Lathrop, Amanda"), overall_rating: "2.00" },
+  ]);
+  assert.equal(matcher.meanRating, 2.5);
+});

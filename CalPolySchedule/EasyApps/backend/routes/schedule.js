@@ -2,6 +2,9 @@ const express = require("express");
 const router = express.Router();
 const { pool } = require("../db/index");
 const { createProfessorCache } = require("../lib/professorCache");
+const { groupMeetings, sectionPassesFilters } = require("../lib/sections");
+const { createSectionScorer } = require("../lib/scoring");
+const { searchSchedules, SORTS } = require("../lib/search");
 
 // PolyRatings data changes only when the scraper runs; refresh hourly.
 const professorCache = createProfessorCache({
@@ -12,40 +15,25 @@ const professorCache = createProfessorCache({
   ttlMs: 60 * 60 * 1000,
 });
 
+// Bayesian prior weight: a rating counts as if this many extra evals had all
+// given the mean rating.
+const PRIOR_WEIGHT = 5;
+// Used only if ratings can't load, when every section is unrated anyway.
+const FALLBACK_PRIOR = 3;
+const SEARCH_BUDGET_MS = 200;
+const MAX_SCHEDULES = 15;
+// Caps the work one request can ask for (the search's setup is quadratic in
+// the number of sections). Far above any real course load.
+const MAX_COURSES = 10;
+
+// 400 message for a bad term/courses query, or null when it's fine.
+function invalidCourseQuery({ term, courses }) {
+  if (!term || !courses) return "term and courses are required";
+  if (courses.split(",").length > MAX_COURSES) return `at most ${MAX_COURSES} courses`;
+  return null;
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
-
-// "HH:MM:SS" -> minutes from midnight for easy arithmetic comparisons.
-function timeToMin(t) {
-  if (!t) return 0;
-  const [h, m] = t.split(":").map(Number);
-  return h * 60 + m;
-}
-
-// Compute metadata for a set of sections (used in /generate response)
-function calcMeta(sections) {
-  // Tracks unique campus days represented by this schedule.
-  const days = new Set();
-  // Bucket classes by day so we can compute intra-day gaps.
-  const byDay = {};
-  for (const s of sections) {
-    if (!s.days || !s.start_time || !s.end_time) continue;
-    for (const day of s.days.split("")) {
-      days.add(day);
-      if (!byDay[day]) byDay[day] = [];
-      byDay[day].push({ start: timeToMin(s.start_time), end: timeToMin(s.end_time) });
-    }
-  }
-  let totalGap = 0;
-  // For each day, sort sections by start and sum positive gaps only.
-  for (const daySections of Object.values(byDay)) {
-    daySections.sort((a, b) => a.start - b.start);
-    for (let i = 1; i < daySections.length; i++) {
-      const gap = daySections[i].start - daySections[i - 1].end;
-      if (gap > 0) totalGap += gap;
-    }
-  }
-  return { daysOnCampus: days.size, totalGap };
-}
 
 // Parse JSON-encoded blocked time slots from query param
 function parseBlockedSlots(raw) {
@@ -55,57 +43,24 @@ function parseBlockedSlots(raw) {
   try { return JSON.parse(raw); } catch { return []; }
 }
 
-// Returns true if a section overlaps any blocked slot
-function sectionIsBlocked(row, blockedSlots) {
-  if (!row.days || !row.start_time || !row.end_time) return false;
-  const rowStart = timeToMin(row.start_time);
-  const rowEnd   = timeToMin(row.end_time);
-  // e.g. "MWF" -> Set("M","W","F") for overlap checks.
-  const rowDays  = new Set(row.days.split(""));
-  // Interval overlap rule: A starts before B ends && B starts before A ends.
-  return blockedSlots.some(
-    (slot) => rowDays.has(slot.day) && rowStart < slot.endMin && slot.startMin < rowEnd
-  );
-}
-
-// Build WHERE conditions + params array (shared by /schedule and /generate)
-function buildConditions(term, courses, startTime, endTime, days) {
+// WHERE conditions + params for the term and courses (shared by /schedule and
+// /generate). Time and day filters are applied per section in JS, so a section
+// with several meetings is kept or dropped whole.
+function buildConditions(term, courses) {
   // "CSC 101,MATH 142" -> [{subject:"CSC", catalog_nbr:"101"}, ...]
   const courseList = courses.split(",").map((c) => {
     const parts = c.trim().split(" ");
     return { subject: parts[0], catalog_nbr: parts[1] };
   });
 
-  // Parameterized SQL pieces prevent injection and simplify dynamic filters.
-  const conditions  = ["t.term_code = $1"];
-  const params      = [term];
-  let   paramIndex  = 2;
-
+  // Parameterized SQL pieces prevent injection.
+  const conditions = ["t.term_code = $1"];
+  const params = [term];
   const courseConditions = courseList.map((c) => {
-    const s = `(o.subject = $${paramIndex} AND o.catalog_nbr = $${paramIndex + 1})`;
     params.push(c.subject, c.catalog_nbr);
-    paramIndex += 2;
-    return s;
+    return `(o.subject = $${params.length - 1} AND o.catalog_nbr = $${params.length})`;
   });
   conditions.push(`(${courseConditions.join(" OR ")})`);
-
-  if (startTime) {
-    conditions.push(`o.start_time >= $${paramIndex}::time`);
-    params.push(startTime);
-    paramIndex++;
-  }
-  if (endTime) {
-    conditions.push(`o.end_time <= $${paramIndex}::time`);
-    params.push(endTime);
-    paramIndex++;
-  }
-  if (days) {
-    // Converts "M,W,F" into regex `^[MWF]+$` so all meeting days must be in set.
-    const allowedDays = days.split(",").join("");
-    conditions.push(`o.days ~ $${paramIndex}`);
-    params.push(`^[${allowedDays}]+$`);
-    paramIndex++;
-  }
   return { conditions, params };
 }
 
@@ -131,56 +86,59 @@ const FROM_JOIN = `
   JOIN  terms t ON t.id = o.term_id
 `;
 
-// Sections with several meeting rows (same class_nbr) keep only the first.
-// Pre-existing behaviour, kept for now; multi-meeting support comes later.
-function onePerSection(rows) {
-  const seen = new Set();
-  return rows.filter((row) => !seen.has(row.class_nbr) && seen.add(row.class_nbr));
-}
-
 // Adds overall_rating / num_evals / professor_key from the matched PolyRatings
 // professor (all null when there is no confident match, or ratings are down).
-async function attachRatings(rows) {
+// Also returns the prior for scoring: the mean rating across professors.
+async function attachRatings(sections) {
   let matcher = null;
   try {
     matcher = await professorCache.get();
   } catch (err) {
     console.error("Professor ratings unavailable:", err.message);
   }
-  return rows.map((row) => {
-    const p = matcher?.match(row.instructor_name) ?? null;
+  const rated = sections.map((section) => {
+    const p = matcher?.match(section.instructor_name) ?? null;
     return {
-      ...row,
+      ...section,
       overall_rating: p?.overall_rating ?? null,
       num_evals: p?.num_evals ?? null,
       professor_key: p?.professor_key ?? null,
     };
   });
+  return { sections: rated, prior: matcher?.meanRating ?? FALLBACK_PRIOR };
 }
 
-// Two sections conflict when they share a day AND their times overlap
-function sectionsConflict(a, b) {
-  if (!a.days || !b.days || !a.start_time || !b.start_time || !a.end_time || !b.end_time) return false;
-  const aDays = new Set(a.days.split(""));
-  if (!b.days.split("").some((d) => aDays.has(d))) return false;
-  return a.start_time < b.end_time && b.start_time < a.end_time;
+// Loads the requested courses' sections (one per class_nbr, with all of its
+// meetings), rated, with the user's filters applied.
+async function loadSections(query) {
+  const { term, courses, minRating, startTime, endTime, days, blockedTimes, openOnly } = query;
+  const { conditions, params } = buildConditions(term, courses);
+  const SQL = `
+    SELECT ${SELECT_COLS}
+    ${FROM_JOIN}
+    WHERE ${conditions.join("\n      AND ")}
+    ORDER BY o.subject, o.catalog_nbr, o.component, o.class_section, o.start_time;
+  `;
+  const result = await pool.query(SQL, params);
+  const { sections, prior } = await attachRatings(groupMeetings(result.rows));
+
+  const filters = { startTime, endTime, days, blocked: parseBlockedSlots(blockedTimes) };
+  const min = minRating ? parseFloat(minRating) : null;
+  const kept = sections.filter(
+    (s) =>
+      sectionPassesFilters(s, filters) &&
+      // Keep unrated sections (null) so users are not over-filtered.
+      (min === null || s.overall_rating === null || Number(s.overall_rating) >= min) &&
+      // Hide sections with no available seats when openOnly is requested.
+      (openOnly !== "true" || (s.enrollment_available !== null && s.enrollment_available > 0))
+  );
+  return { sections: kept, prior };
 }
 
-// Backtracking combination builder — stops at `limit` results
-function buildSchedules(groups, idx, current, results, limit) {
-  // Guardrail: prevents combinatorial explosion from large course sets.
-  if (results.length >= limit) return;
-  // Base case: one choice picked from each group => complete schedule.
-  if (idx === groups.length) { results.push([...current]); return; }
-  for (const section of groups[idx]) {
-    // Add this candidate only if it doesn't overlap existing picks.
-    if (!current.some((s) => sectionsConflict(s, section))) {
-      current.push(section);
-      buildSchedules(groups, idx + 1, current, results, limit);
-      current.pop();
-      if (results.length >= limit) return;
-    }
-  }
+// Raw average of the rated sections, for display (null when none are rated).
+function avgRating(sections) {
+  const ratings = sections.map((s) => s.overall_rating).filter((r) => r !== null).map(Number);
+  return ratings.length > 0 ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null;
 }
 
 // ── Routes ─────────────────────────────────────────────────────────────────
@@ -200,47 +158,20 @@ router.get("/terms", async (req, res) => {
 
 // ─────────────────────────────────────────────────────────────────
 // GET /api/schedule
-// Returns a flat list of matching sections.
-// Supports: term, courses, minRating, startTime, endTime, days, blockedTimes
+// Returns a flat list of matching sections, each with `meetings`.
+// Supports: term, courses, minRating, startTime, endTime, days, blockedTimes,
+//   openOnly
 // ─────────────────────────────────────────────────────────────────
 router.get("/schedule", async (req, res) => {
   try {
-    // Query-string API inputs from frontend filters.
-    const { term, courses, minRating, startTime, endTime, days, blockedTimes, openOnly } = req.query;
-    if (!term || !courses) return res.status(400).json({ error: "term and courses are required" });
+    const { startTime, endTime } = req.query;
+    const invalid = invalidCourseQuery(req.query);
+    if (invalid) return res.status(400).json({ error: invalid });
     if (startTime && endTime && startTime > endTime) {
       return res.status(400).json({ error: "startTime must be <= endTime" });
     }
-
-    const { conditions, params } = buildConditions(term, courses, startTime, endTime, days);
-    const SQL = `
-      SELECT ${SELECT_COLS}
-      ${FROM_JOIN}
-      WHERE ${conditions.join("\n        AND ")}
-      ORDER BY o.subject, o.catalog_nbr, o.class_section;
-    `;
-    // DB returns all matching rows first; remaining filters are easy to apply in JS.
-    const result = await pool.query(SQL, params);
-    let rows = await attachRatings(onePerSection(result.rows));
-
-    // Keep unrated sections (null) so users are not over-filtered.
-    if (minRating) {
-      const min = parseFloat(minRating);
-      rows = rows.filter((r) => r.overall_rating === null || Number(r.overall_rating) >= min);
-    }
-
-    // Remove rows that overlap user-blocked windows.
-    const blocked = parseBlockedSlots(blockedTimes);
-    if (blocked.length > 0) {
-      rows = rows.filter((r) => !sectionIsBlocked(r, blocked));
-    }
-
-    // Hide sections with no available seats when openOnly is requested.
-    if (openOnly === "true") {
-      rows = rows.filter((r) => r.enrollment_available !== null && r.enrollment_available > 0);
-    }
-
-    res.json(rows);
+    const { sections } = await loadSections(req.query);
+    res.json(sections);
   } catch (err) {
     console.error("Error fetching schedule:", err);
     res.status(500).json({ error: "Failed to fetch schedule" });
@@ -249,101 +180,68 @@ router.get("/schedule", async (req, res) => {
 
 // ─────────────────────────────────────────────────────────────────
 // GET /api/generate
-// Returns conflict-free schedule combinations sorted by avg rating.
-// Extra params: blockedTimes (JSON), lockedClassNbrs (CSV class numbers)
-// Response: Array<{ sections, avgRating, daysOnCampus, totalGap }>
+// Returns the top conflict-free schedules for `sort`.
+// Extra params: blockedTimes (JSON), lockedClassNbrs (CSV class numbers),
+//   sort = rating (default) | gaps | days
+// Response: { schedules: Array<{ sections, avgRating, daysOnCampus, totalGap }>,
+//             truncated }   truncated: the search ran out of time budget
 // ─────────────────────────────────────────────────────────────────
 router.get("/generate", async (req, res) => {
   try {
-    const {
-      term, courses, minRating, startTime, endTime, days,
-      blockedTimes, lockedClassNbrs, openOnly,
-    } = req.query;
-    if (!term || !courses) return res.status(400).json({ error: "term and courses are required" });
-
-    const { conditions, params } = buildConditions(term, courses, startTime, endTime, days);
-    const SQL = `
-      SELECT ${SELECT_COLS}
-      ${FROM_JOIN}
-      WHERE ${conditions.join("\n        AND ")}
-      ORDER BY o.subject, o.catalog_nbr, o.component, o.class_section;
-    `;
-    // This fetch is the candidate pool for combinatorial schedule generation.
-    const result = await pool.query(SQL, params);
-    let rows = await attachRatings(onePerSection(result.rows));
-
-    // Filter by min rating (keep unknowns)
-    if (minRating) {
-      const min = parseFloat(minRating);
-      rows = rows.filter((r) => r.overall_rating === null || Number(r.overall_rating) >= min);
+    const started = performance.now();
+    const { lockedClassNbrs, sort = "rating" } = req.query;
+    const invalid = invalidCourseQuery(req.query);
+    if (invalid) return res.status(400).json({ error: invalid });
+    if (!SORTS.includes(sort)) {
+      return res.status(400).json({ error: `sort must be one of: ${SORTS.join(", ")}` });
     }
 
-    // Hard-filter blocked time slots
-    const blocked = parseBlockedSlots(blockedTimes);
-    if (blocked.length > 0) {
-      rows = rows.filter((r) => !sectionIsBlocked(r, blocked));
-    }
+    const { sections, prior } = await loadSections(req.query);
+    const loaded = performance.now();
 
-    // Hide sections with no available seats when openOnly is requested.
-    if (openOnly === "true") {
-      rows = rows.filter((r) => r.enrollment_available !== null && r.enrollment_available > 0);
-    }
+    // Locked sections are user-pinned and must appear in every result.
+    const lockedNbrs = new Set((lockedClassNbrs || "").split(",").filter(Boolean).map(Number));
+    const locked = sections.filter((s) => lockedNbrs.has(Number(s.class_nbr)));
+    const componentKey = (s) => `${s.subject}|${s.catalog_nbr}|${s.component}`;
+    const lockedKeys = new Set(locked.map(componentKey));
 
-    // Separate locked sections (fixed slots) from unlocked (to be permuted)
-    // Locked sections are user-pinned and must appear in every generated result.
-    const lockedNbrs = new Set(
-      (lockedClassNbrs || "").split(",").filter(Boolean).map(Number)
-    );
-    const lockedRows   = rows.filter((r) => lockedNbrs.has(Number(r.class_nbr)));
-    const unlockedRows = rows.filter((r) => !lockedNbrs.has(Number(r.class_nbr)));
-
-    // Keys already covered by a locked section — skip those groups
-    const lockedKeys = new Set(
-      lockedRows.map((r) => `${r.subject}|${r.catalog_nbr}|${r.component}`)
-    );
-
-    // Group remaining sections by (subject, catalog_nbr, component)
-    // Each group represents "choose one section for this course component".
+    // One group per course component not already covered by a lock:
+    // "choose one section for this course component".
     const groupMap = new Map();
-    for (const row of unlockedRows) {
-      const key = `${row.subject}|${row.catalog_nbr}|${row.component}`;
+    for (const s of sections) {
+      const key = componentKey(s);
       if (lockedKeys.has(key)) continue;
       if (!groupMap.has(key)) groupMap.set(key, []);
-      groupMap.get(key).push(row);
+      groupMap.get(key).push(s);
     }
-    const groups = [...groupMap.values()];
 
-    if (groups.length === 0 && lockedRows.length === 0) return res.json([]);
-
-    // Backtracking: seed `current` with locked sections
-    // Limit is intentionally capped to keep response times predictable.
-    const raw = [];
-    buildSchedules(groups, 0, [...lockedRows], raw, 100);
-
-    // Score and attach metadata
-    // avgRating is null if no section in the schedule has rating data.
-    const scored = raw.map((sections) => {
-      const ratings = sections
-        .map((s) => s.overall_rating)
-        .filter((r) => r !== null)
-        .map(Number);
-      const avgRating = ratings.length > 0
-        ? ratings.reduce((a, b) => a + b, 0) / ratings.length
-        : null;
-      const { daysOnCampus, totalGap } = calcMeta(sections);
-      return { sections, avgRating, daysOnCampus, totalGap };
+    const { schedules, truncated } = searchSchedules({
+      groups: [...groupMap.values()],
+      locked,
+      sort,
+      score: createSectionScorer({ prior, weight: PRIOR_WEIGHT }),
+      k: MAX_SCHEDULES,
+      budgetMs: SEARCH_BUDGET_MS,
     });
 
-    // Default sort: best avg rating first, null-rated last
-    scored.sort((a, b) => {
-      if (a.avgRating === null && b.avgRating === null) return 0;
-      if (a.avgRating === null) return 1;
-      if (b.avgRating === null) return -1;
-      return b.avgRating - a.avgRating;
-    });
+    if (process.env.DEBUG_GENERATE) {
+      const done = performance.now();
+      console.log(
+        `[generate] sort=${sort} sections=${sections.length} groups=${groupMap.size} ` +
+          `load=${(loaded - started).toFixed(0)}ms search=${(done - loaded).toFixed(0)}ms ` +
+          `results=${schedules.length} truncated=${truncated}`
+      );
+    }
 
-    // Return top N to keep payload/UI manageable.
-    res.json(scored.slice(0, 15));
+    res.json({
+      schedules: schedules.map((s) => ({
+        sections: s.sections,
+        avgRating: avgRating(s.sections),
+        daysOnCampus: s.daysOnCampus,
+        totalGap: s.totalGap,
+      })),
+      truncated,
+    });
   } catch (err) {
     console.error("Error generating schedules:", err);
     res.status(500).json({ error: "Failed to generate schedules" });
